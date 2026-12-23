@@ -1,0 +1,6 @@
+{
+  "name": "DTC Calibration Management System",
+  "description": "Enterprise calibration laboratory management platform for Dorar Tammam Contracting EST, Riyadh, Saudi Arabia.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
