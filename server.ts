@@ -7,6 +7,7 @@ import { createServer as createViteServer } from 'vite';
 import { z } from 'zod';
 import { getServerSupabaseConfig } from './server/supabase.ts';
 import { requireAuth, type AuthenticatedRequest } from './server/middleware/auth.ts';
+import { operationsRouter } from './server/routes/operations.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -58,6 +59,21 @@ async function startServer() {
     res.json({ profile: req.userProfile });
   });
 
+  // Helper to surface real Supabase/PostgREST error metadata cleanly as strings
+  const sendSupabaseError = (
+    res: Response,
+    fallbackMessage: string,
+    err: { message?: string; code?: string; details?: string | null; hint?: string | null }
+  ) => {
+    const message = typeof err.message === 'string' && err.message.trim() ? err.message : fallbackMessage;
+    res.status(500).json({
+      error: message,
+      code: typeof err.code === 'string' ? err.code : undefined,
+      details: typeof err.details === 'string' && err.details.trim() ? err.details : undefined,
+      hint: typeof err.hint === 'string' && err.hint.trim() ? err.hint : undefined,
+    });
+  };
+
   // Dashboard summary metrics (RLS-enforced via user-scoped client)
   app.get('/api/dashboard/summary', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const querySchema = z.object({
@@ -76,15 +92,26 @@ async function startServer() {
       });
 
       if (error) {
-        console.error('Dashboard summary RPC error:', error.message);
-        res.status(500).json({ error: 'Failed to retrieve dashboard summary metrics.' });
+        console.error('Dashboard summary RPC error:', error.code, error.message);
+        sendSupabaseError(res, 'Failed to retrieve dashboard summary metrics.', error);
         return;
       }
 
-      res.json({ summary: data });
+      const safeSummary = {
+        total_instruments: Number((data as Record<string, unknown> | null)?.total_instruments ?? 0),
+        active_work_orders: Number((data as Record<string, unknown> | null)?.active_work_orders ?? 0),
+        completed_calibrations: Number((data as Record<string, unknown> | null)?.completed_calibrations ?? 0),
+        upcoming_due: Number((data as Record<string, unknown> | null)?.upcoming_due ?? 0),
+        overdue_instruments: Number((data as Record<string, unknown> | null)?.overdue_instruments ?? 0),
+        pending_qa_approvals: Number((data as Record<string, unknown> | null)?.pending_qa_approvals ?? 0),
+      };
+
+      res.json({ summary: safeSummary });
     } catch (err) {
       console.error('Dashboard summary failure:', err);
-      res.status(500).json({ error: 'Unexpected error while loading dashboard summary.' });
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unexpected error while loading dashboard summary.',
+      });
     }
   });
 
@@ -111,8 +138,8 @@ async function startServer() {
         .order('created_at', { ascending: true });
 
       if (error) {
-        console.error('Dashboard activity query error:', error.message);
-        res.status(500).json({ error: 'Failed to retrieve calibration activity.' });
+        console.error('Dashboard activity query error:', error.code, error.message);
+        sendSupabaseError(res, 'Failed to retrieve calibration activity.', error);
         return;
       }
 
@@ -146,7 +173,9 @@ async function startServer() {
       res.json({ activity: Array.from(buckets.values()) });
     } catch (err) {
       console.error('Dashboard activity failure:', err);
-      res.status(500).json({ error: 'Unexpected error while loading calibration activity.' });
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unexpected error while loading calibration activity.',
+      });
     }
   });
 
@@ -183,15 +212,17 @@ async function startServer() {
         .limit(parsed.data.limit);
 
       if (error) {
-        console.error('Recent work orders query error:', error.message);
-        res.status(500).json({ error: 'Failed to load recent work orders.' });
+        console.error('Recent work orders query error:', error.code, error.message);
+        sendSupabaseError(res, 'Failed to load recent work orders.', error);
         return;
       }
 
       res.json({ workOrders: data || [] });
     } catch (err) {
       console.error('Recent work orders failure:', err);
-      res.status(500).json({ error: 'Unexpected error while loading work orders.' });
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unexpected error while loading work orders.',
+      });
     }
   });
 
@@ -207,15 +238,17 @@ async function startServer() {
         .limit(15);
 
       if (error) {
-        console.error('Notifications query error:', error.message);
-        res.status(500).json({ error: 'Failed to load notifications.' });
+        console.error('Notifications query error:', error.code, error.message);
+        sendSupabaseError(res, 'Failed to load notifications.', error);
         return;
       }
 
       res.json({ notifications: data || [] });
     } catch (err) {
       console.error('Notifications failure:', err);
-      res.status(500).json({ error: 'Unexpected error while loading notifications.' });
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unexpected error while loading notifications.',
+      });
     }
   });
 
@@ -248,6 +281,9 @@ async function startServer() {
       res.status(500).json({ error: 'Failed to update notification status.' });
     }
   });
+
+  // Mount operational CRUD, measurements, QA, PDF certificate, QR verification, and audit routes
+  app.use('/api', operationsRouter);
 
   // Catch-all for unknown /api routes
   app.all('/api/*', (_req: Request, res: Response) => {

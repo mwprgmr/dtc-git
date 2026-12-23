@@ -1,6 +1,10 @@
-import { CheckCircle2, Database, KeyRound, Lock, Terminal, XCircle } from 'lucide-react';
+import { useState } from 'react';
+import { CheckCircle2, Database, KeyRound, Lock, RefreshCw, Terminal, XCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { apiRequest } from '../lib/api';
 import { ROLE_PERMISSIONS_SUMMARY, ALL_ROLES } from '../config/navigation';
+import type { SupabaseHealthStatus } from '../types/database';
+import { Button } from '../components/ui/Button';
 
 function StatusLine({ ok, label, detail }: { ok: boolean; label: string; detail: string }) {
   return (
@@ -20,6 +24,25 @@ function StatusLine({ ok, label, detail }: { ok: boolean; label: string; detail:
 
 export function SettingsPage() {
   const { isConfigured, serverStatus } = useAuth();
+  const [health, setHealth] = useState<SupabaseHealthStatus | null>(null);
+  const [checking, setChecking] = useState(false);
+
+  const runHealthCheck = async () => {
+    setChecking(true);
+    try {
+      const res = await apiRequest<SupabaseHealthStatus>('/api/health/supabase');
+      setHealth(res);
+    } catch {
+      setHealth({
+        envConfigured: Boolean(serverStatus?.supabaseConfigured),
+        reachable: false,
+        schemaReady: false,
+        message: 'Failed to reach backend health endpoint.',
+      });
+    } finally {
+      setChecking(false);
+    }
+  };
 
   return (
     <div className="space-y-6 animate-enter-up">
@@ -72,6 +95,29 @@ export function SettingsPage() {
                   : 'Not set yet. Required later for server-side user provisioning or administrative jobs.'
               }
             />
+          </div>
+
+          <div className="mt-4 pt-3 border-t border-slate-100 space-y-2.5">
+            <Button variant="secondary" size="sm" onClick={() => void runHealthCheck()} disabled={checking}>
+              <RefreshCw className={`w-3.5 h-3.5 ${checking ? 'animate-spin' : ''}`} />
+              {checking ? 'Testing Connection...' : 'Verify Live Supabase Connection'}
+            </Button>
+            {health && (
+              <div
+                className={`text-xs rounded-lg p-3 border ${
+                  health.schemaReady
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-[#F3F1ED] border-[#DFD9CF] text-[#0B2B48]'
+                }`}
+              >
+                <div className="font-semibold">
+                  Env: {health.envConfigured ? 'Set' : 'Missing'} · Reachable:{' '}
+                  {health.reachable ? 'Yes' : 'No'} · Schema:{' '}
+                  {health.schemaReady ? 'Ready' : 'Not Ready'}
+                </div>
+                <p className="mt-0.5 text-[11px]">{health.message}</p>
+              </div>
+            )}
           </div>
         </div>
 

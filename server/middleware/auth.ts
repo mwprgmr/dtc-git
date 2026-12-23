@@ -90,8 +90,11 @@ export async function requireAuth(
 export function requireRole(allowedRoles: UserRole[]) {
   return (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
     const role = req.userProfile?.role;
-    if (!role || !allowedRoles.includes(role)) {
-      res.status(403).json({ error: 'Insufficient permissions for this resource.' });
+    if (!role || (role !== 'Admin' && !allowedRoles.includes(role))) {
+      res.status(403).json({
+        error: `Insufficient permissions for this resource. Role '${role ?? 'none'}' is not permitted.`,
+        code: 'FORBIDDEN',
+      });
       return;
     }
     next();

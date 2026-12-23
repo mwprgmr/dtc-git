@@ -25,7 +25,7 @@ import {
   YAxis,
 } from 'recharts';
 import { useAuth } from '../context/AuthContext';
-import { apiRequest } from '../lib/api';
+import { apiRequest, formatApiError } from '../lib/api';
 import type {
   ActivityDataPoint,
   AppNotification,
@@ -98,12 +98,18 @@ export function DashboardPage() {
 
   const [loading, setLoading] = useState<boolean>(isConfigured);
   const [error, setError] = useState<string | null>(null);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
+  const [activityError, setActivityError] = useState<string | null>(null);
+  const [workOrdersError, setWorkOrdersError] = useState<string | null>(null);
   const [markingId, setMarkingId] = useState<string | null>(null);
 
   const loadDashboard = useCallback(async () => {
     if (isDemoMode) {
       setLoading(false);
       setError(null);
+      setSummaryError(null);
+      setActivityError(null);
+      setWorkOrdersError(null);
       setSummary(DEMO_DASHBOARD_SUMMARY);
       setActivity(monthsWindow === 12 ? DEMO_ACTIVITY_12M : DEMO_ACTIVITY_6M);
       setRecentWorkOrders(DEMO_RECENT_WORK_ORDERS);
@@ -117,14 +123,20 @@ export function DashboardPage() {
       setRecentWorkOrders([]);
       setNotifications([]);
       setError(null);
+      setSummaryError(null);
+      setActivityError(null);
+      setWorkOrdersError(null);
       return;
     }
 
     setLoading(true);
     setError(null);
+    setSummaryError(null);
+    setActivityError(null);
+    setWorkOrdersError(null);
 
     try {
-      const [summaryRes, activityRes, workOrdersRes, notificationsRes] = await Promise.all([
+      const [summaryRes, activityRes, workOrdersRes, notificationsRes] = await Promise.allSettled([
         apiRequest<{ summary: DashboardSummary }>('/api/dashboard/summary?dueWindowDays=30', {
           accessToken,
         }),
@@ -140,14 +152,48 @@ export function DashboardPage() {
         }),
       ]);
 
-      setSummary(summaryRes.summary);
-      setActivity(activityRes.activity);
-      setRecentWorkOrders(workOrdersRes.workOrders);
-      setNotifications(notificationsRes.notifications);
+      const errors: string[] = [];
+
+      if (summaryRes.status === 'fulfilled') {
+        setSummary(summaryRes.value.summary);
+      } else {
+        setSummary(null);
+        const msg = formatApiError(summaryRes.reason, 'Failed to load summary metrics.');
+        setSummaryError(msg);
+        errors.push(`Summary: ${msg}`);
+      }
+
+      if (activityRes.status === 'fulfilled') {
+        setActivity(activityRes.value.activity);
+      } else {
+        setActivity([]);
+        const msg = formatApiError(activityRes.reason, 'Failed to load calibration activity.');
+        setActivityError(msg);
+        errors.push(`Activity: ${msg}`);
+      }
+
+      if (workOrdersRes.status === 'fulfilled') {
+        setRecentWorkOrders(workOrdersRes.value.workOrders);
+      } else {
+        setRecentWorkOrders([]);
+        const msg = formatApiError(workOrdersRes.reason, 'Failed to load recent work orders.');
+        setWorkOrdersError(msg);
+        errors.push(`Work Orders: ${msg}`);
+      }
+
+      if (notificationsRes.status === 'fulfilled') {
+        setNotifications(notificationsRes.value.notifications);
+      } else {
+        setNotifications([]);
+        const msg = formatApiError(notificationsRes.reason, 'Failed to load notifications.');
+        errors.push(`Notifications: ${msg}`);
+      }
+
+      if (errors.length > 0) {
+        setError(errors.join(' | '));
+      }
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : 'Unable to retrieve dashboard data from Supabase.';
-      setError(message);
+      setError(formatApiError(err, 'Unable to retrieve dashboard data from Supabase.'));
     } finally {
       setLoading(false);
     }
@@ -340,7 +386,7 @@ export function DashboardPage() {
       >
         <StatCard
           label="Total Instruments"
-          value={showData ? (summary?.total_instruments ?? 0) : null}
+          value={showData && !summaryError && summary ? summary.total_instruments : null}
           caption="Active registered equipment"
           icon={Gauge}
           isLoading={loading}
@@ -348,7 +394,7 @@ export function DashboardPage() {
         />
         <StatCard
           label="Active Work Orders"
-          value={showData ? (summary?.active_work_orders ?? 0) : null}
+          value={showData && !summaryError && summary ? summary.active_work_orders : null}
           caption="Draft, scheduled, in progress, or QA"
           icon={ClipboardList}
           isLoading={loading}
@@ -356,7 +402,7 @@ export function DashboardPage() {
         />
         <StatCard
           label="Completed Calibrations"
-          value={showData ? (summary?.completed_calibrations ?? 0) : null}
+          value={showData && !summaryError && summary ? summary.completed_calibrations : null}
           caption="Work orders marked completed"
           icon={CheckCircle2}
           tone="success"
@@ -365,7 +411,7 @@ export function DashboardPage() {
         />
         <StatCard
           label="Upcoming Due Dates"
-          value={showData ? (summary?.upcoming_due ?? 0) : null}
+          value={showData && !summaryError && summary ? summary.upcoming_due : null}
           caption="Instruments due within 30 days"
           icon={CalendarClock}
           tone="warning"
@@ -374,7 +420,7 @@ export function DashboardPage() {
         />
         <StatCard
           label="Overdue Instruments"
-          value={showData ? (summary?.overdue_instruments ?? 0) : null}
+          value={showData && !summaryError && summary ? summary.overdue_instruments : null}
           caption="Past recorded next due date"
           icon={AlertTriangle}
           tone="danger"
@@ -383,7 +429,7 @@ export function DashboardPage() {
         />
         <StatCard
           label="Pending QA Approvals"
-          value={showData ? (summary?.pending_qa_approvals ?? 0) : null}
+          value={showData && !summaryError && summary ? summary.pending_qa_approvals : null}
           caption="Awaiting quality review"
           icon={ClipboardCheck}
           tone="warning"
@@ -444,6 +490,12 @@ export function DashboardPage() {
                 icon={<BarChart3 className="w-5 h-5" />}
                 title="Activity chart awaiting database connection"
                 description="Once Supabase is connected and work orders are recorded, monthly activity trends will render here."
+              />
+            ) : activityError ? (
+              <ErrorState
+                title="Unable to load calibration activity"
+                message={activityError}
+                onRetry={() => void loadDashboard()}
               />
             ) : !hasActivityValues ? (
               <EmptyState
@@ -639,7 +691,7 @@ export function DashboardPage() {
           data={filteredWorkOrders}
           rowKey={(row) => row.id}
           isLoading={loading}
-          error={isConfigured ? error : null}
+          error={isConfigured ? workOrdersError : null}
           onRetry={() => void loadDashboard()}
           onRowClick={(row) => setSelectedOrder(row)}
           emptyTitle={

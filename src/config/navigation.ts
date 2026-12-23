@@ -167,5 +167,6 @@ export const ROLE_PERMISSIONS_SUMMARY: Record<UserRole, string[]> = {
 
 export function hasRoleAccess(role: UserRole | null | undefined, allowedRoles: UserRole[]): boolean {
   if (!role) return false;
+  if (role === 'Admin') return true;
   return allowedRoles.includes(role);
 }
