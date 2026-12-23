@@ -178,5 +178,17 @@
     padding: 8px;
     background: #ffffff;
   }
+  .dtc-guide-print,
+  .dtc-guide-print * {
+    visibility: visible;
+  }
+  .dtc-guide-print {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    padding: 0;
+    background: #ffffff;
+  }
 }
 

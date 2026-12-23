@@ -10,8 +10,9 @@ import { CalibrationWorkspacePage } from './pages/CalibrationWorkspacePage';
 import { ReferenceStandardsPage } from './pages/ReferenceStandardsPage';
 import { OotManagementPage } from './pages/OotManagementPage';
 import { ReportsHistoryPage } from './pages/ReportsHistoryPage';
+import { CertificatesPage } from './pages/CertificatesPage';
+import { UserGuidePage } from './pages/UserGuidePage';
 import {
-  CertificatesLivePage,
   CustomersLivePage,
   InstrumentsLivePage,
   QualityAuditLivePage,
@@ -100,7 +101,7 @@ export default function App() {
               path="certificates"
               element={
                 <RoleRoute allowedRoles={navById('certificates').allowedRoles}>
-                  <CertificatesLivePage />
+                  <CertificatesPage />
                 </RoleRoute>
               }
             />
@@ -141,6 +142,14 @@ export default function App() {
               element={
                 <RoleRoute allowedRoles={navById('settings').allowedRoles}>
                   <SettingsPage />
+                </RoleRoute>
+              }
+            />
+            <Route
+              path="user-guide"
+              element={
+                <RoleRoute allowedRoles={navById('user-guide').allowedRoles}>
+                  <UserGuidePage />
                 </RoleRoute>
               }
             />

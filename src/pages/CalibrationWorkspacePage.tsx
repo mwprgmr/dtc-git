@@ -44,6 +44,8 @@ import type {
   WorkOrderReferenceStandardLink,
 } from '../types/database';
 import { Button } from '../components/ui/Button';
+import { CalibrationLabelModal, type LabelTarget } from '../components/ui/CalibrationLabelModal';
+import { CertificateDesignerModal, type CertificateDesignerMode } from '../components/ui/CertificateDesignerModal';
 import { EmptyState, ErrorState, LoadingSpinner } from '../components/ui/StateViews';
 import { NAVIGATION_ITEMS } from '../config/navigation';
 import { ModuleFoundationPage } from './ModuleFoundationPage';
@@ -154,8 +156,11 @@ export function CalibrationWorkspacePage() {
   const [uncDof, setUncDof] = useState('');
   const [uncUnit, setUncUnit] = useState('');
 
-  // QA review state
+  // QA review & direct certificate/label output state
   const [qaComments, setQaComments] = useState('');
+  const [designerMode, setDesignerMode] = useState<CertificateDesignerMode | null>(null);
+  const [issuedInfo, setIssuedInfo] = useState<{ url: string; certRef: string; calDate: string; dueDate: string } | null>(null);
+  const [labelTarget, setLabelTarget] = useState<LabelTarget | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadWorkOrdersList = useCallback(async () => {
@@ -322,32 +327,64 @@ export function CalibrationWorkspacePage() {
 
   if (!isConfigured) return <ModuleFoundationPage item={navItem} />;
 
+  const saveWorkspaceHeaderRequest = async () => {
+    if (!wo || !accessToken) return;
+    await apiRequest(`/api/work-orders/${encodeURIComponent(wo.id)}/workspace`, {
+      method: 'PATCH',
+      accessToken,
+      body: {
+        received_at: receivedAt ? new Date(receivedAt).toISOString() : null,
+        received_condition: receivedCondition || null,
+        procedure_reference: procedureRef || null,
+        calibration_date: calDate || null,
+        due_date: dueDate || null,
+        environmental_temp_c: tempC === '' ? null : Number(tempC),
+        environmental_rh_pct: rhPct === '' ? null : Number(rhPct),
+        environmental_pressure_hpa: pressureHpa === '' ? null : Number(pressureHpa),
+        environmental_notes: envNotes || null,
+        adjustment_performed: adjusted,
+        adjustment_notes: adjNotes || null,
+        technician_notes: techNotes || null,
+        coverage_factor_k: Number(coverageK) || 2,
+        status: wo.status === 'draft' || wo.status === 'scheduled' ? 'in_progress' : undefined,
+      },
+    });
+  };
+
+  const saveMeasurementsRequest = async () => {
+    if (!wo || !accessToken) return 0;
+    const payloadPoints = points.map((pt, idx) => ({
+      ...(pt.id ? { id: pt.id } : {}),
+      function_id: pt.function_id,
+      point_index: idx,
+      direction: pt.direction,
+      parameter_name: pt.parameter_name.trim() || `Point ${idx + 1}`,
+      unit: pt.unit.trim(),
+      nominal_value: pt.nominal_value || null,
+      reference_value: pt.reference_value || null,
+      as_found_indicated: pt.as_found_indicated || null,
+      as_left_indicated: pt.as_left_indicated || null,
+      lower_limit: pt.lower_limit === '' ? null : Number(pt.lower_limit),
+      upper_limit: pt.upper_limit === '' ? null : Number(pt.upper_limit),
+      expanded_uncertainty: pt.expanded_uncertainty === '' ? null : Number(pt.expanded_uncertainty),
+      reference_standard_id: pt.reference_standard_id || null,
+      notes: pt.notes || null,
+    }));
+    await apiRequest(`/api/work-orders/${encodeURIComponent(wo.id)}/measurements/batch`, {
+      method: 'PUT',
+      accessToken,
+      body: { points: payloadPoints },
+    });
+    return payloadPoints.length;
+  };
+
   const handleSaveWorkspaceHeader = async () => {
     if (!wo || !accessToken) return;
     setSaving(true);
     setError(null);
     setNotice(null);
     try {
-      await apiRequest(`/api/work-orders/${encodeURIComponent(wo.id)}/workspace`, {
-        method: 'PATCH',
-        accessToken,
-        body: {
-          received_at: receivedAt ? new Date(receivedAt).toISOString() : null,
-          received_condition: receivedCondition || null,
-          procedure_reference: procedureRef || null,
-          calibration_date: calDate || null,
-          due_date: dueDate || null,
-          environmental_temp_c: tempC === '' ? null : Number(tempC),
-          environmental_rh_pct: rhPct === '' ? null : Number(rhPct),
-          environmental_pressure_hpa: pressureHpa === '' ? null : Number(pressureHpa),
-          environmental_notes: envNotes || null,
-          adjustment_performed: adjusted,
-          adjustment_notes: adjNotes || null,
-          technician_notes: techNotes || null,
-          coverage_factor_k: Number(coverageK) || 2,
-          status: wo.status === 'draft' || wo.status === 'scheduled' ? 'in_progress' : undefined,
-        },
-      });
+      await saveWorkspaceHeaderRequest();
       setNotice('Workspace metadata saved to Supabase.');
       await loadWorkspace(wo.id);
     } catch (err) {
@@ -363,29 +400,8 @@ export function CalibrationWorkspacePage() {
     setError(null);
     setNotice(null);
     try {
-      const payloadPoints = points.map((pt, idx) => ({
-        ...(pt.id ? { id: pt.id } : {}),
-        function_id: pt.function_id,
-        point_index: idx,
-        direction: pt.direction,
-        parameter_name: pt.parameter_name.trim() || `Point ${idx + 1}`,
-        unit: pt.unit.trim(),
-        nominal_value: pt.nominal_value || null,
-        reference_value: pt.reference_value || null,
-        as_found_indicated: pt.as_found_indicated || null,
-        as_left_indicated: pt.as_left_indicated || null,
-        lower_limit: pt.lower_limit === '' ? null : Number(pt.lower_limit),
-        upper_limit: pt.upper_limit === '' ? null : Number(pt.upper_limit),
-        expanded_uncertainty: pt.expanded_uncertainty === '' ? null : Number(pt.expanded_uncertainty),
-        reference_standard_id: pt.reference_standard_id || null,
-        notes: pt.notes || null,
-      }));
-      await apiRequest(`/api/work-orders/${encodeURIComponent(wo.id)}/measurements/batch`, {
-        method: 'PUT',
-        accessToken,
-        body: { points: payloadPoints },
-      });
-      setNotice(`Saved ${payloadPoints.length} measurement point(s) with server-verified calculations.`);
+      const count = await saveMeasurementsRequest();
+      setNotice(`Saved ${count} measurement point(s) with server-verified calculations.`);
       await loadWorkspace(wo.id);
     } catch (err) {
       setError(formatApiError(err, 'Failed to save measurement points.'));
@@ -599,9 +615,10 @@ export function CalibrationWorkspacePage() {
     if (!wo || !accessToken) return;
     setSaving(true);
     setError(null);
+    setNotice(null);
     try {
-      await handleSaveWorkspaceHeader();
-      await handleSaveMeasurements();
+      await saveWorkspaceHeaderRequest();
+      await saveMeasurementsRequest();
       await apiRequest(`/api/work-orders/${encodeURIComponent(wo.id)}/submit-qa`, {
         method: 'POST',
         accessToken,
@@ -609,7 +626,7 @@ export function CalibrationWorkspacePage() {
       setNotice('Work order submitted for independent QA review.');
       await loadWorkspace(wo.id);
     } catch (err) {
-      setError(formatApiError(err, 'Failed to submit work order for QA.'));
+      setError(formatApiError(err, 'Failed to save readings and submit work order for QA.'));
     } finally {
       setSaving(false);
     }
@@ -1353,17 +1370,68 @@ export function CalibrationWorkspacePage() {
                 </h2>
                 <p className="text-xs text-[#756E62]">
                   {wo?.status === 'completed'
-                    ? 'Work order is QA-approved. Open the Certificates page to design layout, assign number, and issue multi-page PDF with QR verification.'
+                    ? 'Work order is QA-approved. Generate the multi-page PDF certificate directly below, verify its QR token, and print its calibration label.'
                     : 'Certificates can only be issued after independent QA approval completes the work order.'}
                 </p>
                 <div className="flex flex-wrap gap-2">
+                  {canQa && wo?.status === 'completed' && (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() =>
+                        setDesignerMode({
+                          kind: 'issue',
+                          workOrder: wo,
+                          instrumentName: wo.instrument?.name,
+                          customerName: wo.customer?.name,
+                          calibrationIntervalMonths: wo.instrument?.calibration_interval_months ?? null,
+                        })
+                      }
+                    >
+                      <FilePlus2 className="w-3.5 h-3.5" /> Generate Certificate PDF
+                    </Button>
+                  )}
                   <Link to="/certificates">
-                    <Button variant="navy" size="sm">Open Certificate Designer</Button>
+                    <Button variant="navy" size="sm">View Certificates Registry</Button>
                   </Link>
                   <Link to="/oot-management">
                     <Button variant="secondary" size="sm">Log OOT / CAPA</Button>
                   </Link>
                 </div>
+                {issuedInfo && (
+                  <div className="text-xs bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg p-3 space-y-2">
+                    <div>
+                      Certificate <span className="font-mono font-bold">{issuedInfo.certRef}</span> issued and uploaded.
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link
+                        to={issuedInfo.url.replace(/^https?:\/\/[^/]+/, '')}
+                        className="font-mono text-[11px] text-[#0B2B48] underline break-all"
+                      >
+                        {issuedInfo.url}
+                      </Link>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="navy"
+                      size="sm"
+                      onClick={() =>
+                        setLabelTarget({
+                          assetTag: wo?.instrument?.asset_tag || wo?.instrument_id?.slice(0, 8) || 'ASSET',
+                          name: wo?.instrument?.name || 'Instrument',
+                          customerName: wo?.customer?.name || 'Customer',
+                          certificateNumber: issuedInfo.certRef,
+                          serialNumber: wo?.instrument?.serial_number || null,
+                          lastCalibrationDate: issuedInfo.calDate || wo?.calibration_date || null,
+                          nextDueDate: issuedInfo.dueDate || wo?.due_date || null,
+                          verificationUrl: issuedInfo.url,
+                        })
+                      }
+                    >
+                      Print Label with Verification QR
+                    </Button>
+                  </div>
+                )}
                 {certs.length > 0 && (
                   <ul className="divide-y divide-slate-100 text-xs pt-2 border-t border-slate-100">
                     {certs.map((c) => (
@@ -1389,6 +1457,22 @@ export function CalibrationWorkspacePage() {
           )}
         </>
       )}
+
+      <CertificateDesignerModal
+        mode={designerMode}
+        onClose={() => setDesignerMode(null)}
+        onIssued={(verificationUrl, certRef) => {
+          setIssuedInfo({
+            url: verificationUrl,
+            certRef,
+            calDate: calDate || new Date().toISOString().slice(0, 10),
+            dueDate: dueDate || wo?.due_date || '',
+          });
+          setNotice(`Certificate ${certRef} issued with QR verification link.`);
+          if (wo) void loadWorkspace(wo.id);
+        }}
+      />
+      <CalibrationLabelModal target={labelTarget} onClose={() => setLabelTarget(null)} />
     </div>
   );
 }

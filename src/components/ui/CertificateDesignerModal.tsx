@@ -32,6 +32,8 @@ export function CertificateDesignerModal({
   const [dueDate, setDueDate] = useState('');
   const [signatoryName, setSignatoryName] = useState('');
   const [signatoryTitle, setSignatoryTitle] = useState('Quality Assurance Reviewer');
+  const [decisionRule, setDecisionRule] = useState('');
+  const [publicShowCustomer, setPublicShowCustomer] = useState(true);
   const [revisionReason, setRevisionReason] = useState('');
   const [layout, setLayout] = useState<CertificateLayoutConfig>({
     showLogo: true,
@@ -65,11 +67,18 @@ export function CertificateDesignerModal({
           setSettings(res.settings);
           setSignatoryName(res.settings.default_signatory_name || profile?.full_name || profile?.email || '');
           setSignatoryTitle(res.settings.default_signatory_title || 'Quality Assurance Reviewer');
+          setDecisionRule(
+            res.settings.decision_rule_default ||
+              'Simple acceptance: a measurement point is classified PASS when the reading falls within the specified lower and upper tolerance limits without guardband unless otherwise stated.'
+          );
+          setPublicShowCustomer(res.settings.public_verify_show_customer !== false);
           setLayout((prev) => ({
             ...prev,
             headerTitle: res.settings!.company_name,
             headerSubtitle: res.settings!.lab_division,
             uncertaintyStatement: res.settings!.uncertainty_statement_template,
+            certificationStatement: res.settings!.certification_statement_template,
+            stabilityStatement: res.settings!.stability_statement_template,
             disclaimer: res.settings!.certificate_disclaimer,
           }));
         } else {
@@ -104,6 +113,7 @@ export function CertificateDesignerModal({
     setSubmitting(true);
     setError(null);
     try {
+      const payloadLayout = { ...layout, decisionRule: decisionRule || undefined };
       if (mode.kind === 'issue' && mode.workOrder) {
         const res = await apiRequest<{ verificationUrl: string; certificate: { document_reference: string } }>(
           '/api/certificates/generate',
@@ -117,7 +127,9 @@ export function CertificateDesignerModal({
               due_date: dueDate || null,
               authorized_signatory_name: signatoryName || null,
               authorized_signatory_title: signatoryTitle || null,
-              layout_config: layout,
+              decision_rule_text: decisionRule || null,
+              public_verify_show_customer: publicShowCustomer,
+              layout_config: payloadLayout,
             },
           }
         );
@@ -130,12 +142,14 @@ export function CertificateDesignerModal({
             accessToken,
             body: {
               document_reference: docRef.trim(),
-              reason: revisionReason || null,
+              reason: revisionReason.trim(),
               calibration_date: calDate || null,
               due_date: dueDate || null,
               authorized_signatory_name: signatoryName || null,
               authorized_signatory_title: signatoryTitle || null,
-              layout_config: layout,
+              decision_rule_text: decisionRule || null,
+              public_verify_show_customer: publicShowCustomer,
+              layout_config: payloadLayout,
             },
           }
         );
@@ -155,6 +169,7 @@ export function CertificateDesignerModal({
 
   const displayInstrument = mode.instrumentName || mode.workOrder?.instrument?.name || 'Instrument';
   const displayCustomer = mode.customerName || mode.workOrder?.customer?.name || 'Customer';
+  const formCode = settings?.form_code || 'DTC-TC-006/F02';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Certificate Designer">
@@ -167,7 +182,9 @@ export function CertificateDesignerModal({
           <div className="flex items-center gap-2">
             <FileBadge2 className="w-4 h-4 text-[#D92014]" />
             <h2 className="font-display text-sm font-extrabold text-[#0B2B48]">
-              {mode.kind === 'revise' ? `Issue Revised Certificate (supersedes ${mode.previousReference || ''})` : 'DTC Certificate Designer & PDF Issuer'}
+              {mode.kind === 'revise'
+                ? `Issue Revised Certificate (${formCode} · supersedes ${mode.previousReference || ''})`
+                : `DTC Certificate Issuer (${formCode})`}
             </h2>
           </div>
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-[#0B2B48]" aria-label="Close designer">
@@ -177,13 +194,13 @@ export function CertificateDesignerModal({
 
         <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 gap-0">
           {/* Left: Configuration controls */}
-          <div className="lg:col-span-5 p-5 space-y-4 border-b lg:border-b-0 lg:border-r border-slate-200 text-xs">
+          <div className="lg:col-span-5 p-5 space-y-3.5 border-b lg:border-b-0 lg:border-r border-slate-200 text-xs">
             {error && <div className="p-2.5 rounded bg-red-50 border border-red-200 text-[#B8180E]">{error}</div>}
 
             <div className="space-y-1">
               <label className="font-semibold text-[#0B2B48]">Certificate Number *</label>
               <div className="flex gap-2">
-                <input required value={docRef} onChange={(e) => setDocRef(e.target.value)} placeholder="e.g. DTC-CAL-2026-00001" className="flex-1 px-2.5 py-1.5 rounded border border-slate-300 font-mono" />
+                <input required value={docRef} onChange={(e) => setDocRef(e.target.value)} placeholder="e.g. DTC/26/0001 or DTC 26 12 01" className="flex-1 px-2.5 py-1.5 rounded border border-slate-300 font-mono" />
                 <Button type="button" variant="secondary" size="sm" onClick={() => void allocateNumber()}>
                   <Hash className="w-3.5 h-3.5" /> Next #
                 </Button>
@@ -193,21 +210,21 @@ export function CertificateDesignerModal({
             {mode.kind === 'revise' && (
               <label className="block space-y-1">
                 <span className="font-semibold text-[#0B2B48]">Revision Reason *</span>
-                <input required value={revisionReason} onChange={(e) => setRevisionReason(e.target.value)} placeholder="Explain reason for superseding prior certificate" className="w-full px-2.5 py-1.5 rounded border border-slate-300" />
+                <input required minLength={3} value={revisionReason} onChange={(e) => setRevisionReason(e.target.value)} placeholder="Explain reason for superseding prior certificate" className="w-full px-2.5 py-1.5 rounded border border-slate-300" />
               </label>
             )}
 
             <div className="grid grid-cols-2 gap-2.5">
               <label className="space-y-1">
-                <span className="font-semibold text-[#756E62]">Calibration Date</span>
-                <input type="date" value={calDate} onChange={(e) => setCalDate(e.target.value)} className="w-full px-2 py-1.5 rounded border border-slate-300 font-mono" />
+                <span className="font-semibold text-[#756E62]">Calibration Date *</span>
+                <input required type="date" value={calDate} onChange={(e) => setCalDate(e.target.value)} className="w-full px-2 py-1.5 rounded border border-slate-300 font-mono" />
               </label>
               <label className="space-y-1">
                 <span className="font-semibold text-[#756E62]">Next Due Date</span>
                 <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="w-full px-2 py-1.5 rounded border border-slate-300 font-mono" />
               </label>
               <label className="space-y-1">
-                <span className="font-semibold text-[#756E62]">Signatory Name</span>
+                <span className="font-semibold text-[#756E62]">Authorized Signatory</span>
                 <input value={signatoryName} onChange={(e) => setSignatoryName(e.target.value)} className="w-full px-2 py-1.5 rounded border border-slate-300" />
               </label>
               <label className="space-y-1">
@@ -216,24 +233,19 @@ export function CertificateDesignerModal({
               </label>
             </div>
 
-            <div className="space-y-1">
-              <span className="font-semibold text-[#756E62]">Header Title</span>
-              <input value={layout.headerTitle || ''} onChange={(e) => setLayout((p) => ({ ...p, headerTitle: e.target.value }))} className="w-full px-2.5 py-1.5 rounded border border-slate-300" />
-            </div>
-
             <div className="space-y-1.5">
-              <div className="font-semibold text-[#0B2B48]">Included Sections</div>
+              <div className="font-semibold text-[#0B2B48]">Certificate Sections</div>
               <div className="grid grid-cols-2 gap-1.5">
                 {(
                   [
-                    ['showLogo', 'Company Logo'],
+                    ['showLogo', 'DTC Official Logo'],
                     ['showEnvironmental', 'Environmental Data'],
-                    ['showReferenceStandards', 'Reference Standards'],
+                    ['showReferenceStandards', 'Reference Standards Page'],
                     ['showAsFound', 'As-Found Columns'],
-                    ['showAsLeft', 'As-Left Columns'],
-                    ['showUncertainty', 'Uncertainty Summary'],
-                    ['showUncertaintyBudget', 'GUM Budget Page'],
-                    ['showSignatures', 'Signatures Block'],
+                    ['showAsLeft', 'As-Left / Correction'],
+                    ['showUncertainty', 'Uncertainty Column'],
+                    ['showUncertaintyBudget', 'GUM Budget Table'],
+                    ['showSignatures', 'Approval / Calibrated Stamp'],
                     ['showQrVerification', 'QR Verification'],
                   ] as const
                 ).map(([key, label]) => (
@@ -245,101 +257,162 @@ export function CertificateDesignerModal({
               </div>
             </div>
 
+            <label className="inline-flex items-center gap-2 text-[11px] text-[#0B2B48] font-medium cursor-pointer">
+              <input type="checkbox" checked={publicShowCustomer} onChange={(e) => setPublicShowCustomer(e.target.checked)} />
+              Show customer organization name on public QR verification page
+            </label>
+
+            <label className="block space-y-1">
+              <span className="font-semibold text-[#756E62]">Approved Decision Rule</span>
+              <textarea rows={2} value={decisionRule} onChange={(e) => setDecisionRule(e.target.value)} className="w-full px-2 py-1.5 rounded border border-slate-300 text-[11px]" />
+            </label>
+
             <label className="block space-y-1">
               <span className="font-semibold text-[#756E62]">Uncertainty Statement</span>
               <textarea rows={2} value={layout.uncertaintyStatement || ''} onChange={(e) => setLayout((p) => ({ ...p, uncertaintyStatement: e.target.value }))} className="w-full px-2 py-1.5 rounded border border-slate-300 text-[11px]" />
             </label>
+
             <label className="block space-y-1">
-              <span className="font-semibold text-[#756E62]">Footer Disclaimer / Scope Note</span>
+              <span className="font-semibold text-[#756E62]">NOTE / Disclaimer</span>
               <textarea rows={2} value={layout.disclaimer || ''} onChange={(e) => setLayout((p) => ({ ...p, disclaimer: e.target.value }))} className="w-full px-2 py-1.5 rounded border border-slate-300 text-[11px]" />
             </label>
           </div>
 
-          {/* Right: Live A4 Layout Preview */}
+          {/* Right: Live DTC-TC-006/F02 White A4 Preview */}
           <div className="lg:col-span-7 bg-[#E9EDF1] p-5 flex items-start justify-center overflow-y-auto">
-            <div className="w-full max-w-[440px] bg-white shadow-lg border border-slate-300 rounded overflow-hidden text-[9px] text-[#0B2B48]">
-              <div className="bg-[#0B2B48] text-white px-4 py-3 border-b-[3px] border-[#D92014] flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  {layout.showLogo && (
-                    <div className="bg-white px-1.5 py-1 rounded-xs shrink-0">
-                      <img src="/assets/aistudio/WhatsApp_Image_2026-12-23_at_11.03.12_AM_6b5482de.jpeg" alt="DTC" className="h-5 w-auto object-contain" />
+            <div className="w-full max-w-[460px] bg-white shadow-lg border border-slate-300 overflow-hidden text-[8.5px] text-slate-900 relative">
+              {/* Subtle warm-gold top accent bar */}
+              <div className="h-1.5 bg-gradient-to-r from-[#EFE9DA] via-[#D8C7A0] to-[#EFE9DA]" />
+
+              <div className="p-4 space-y-2.5">
+                {/* Repeating header mirroring DTC 26 10 34 */}
+                <div className="grid grid-cols-3 items-start gap-2">
+                  <div className="text-[7px] font-mono text-[#0B2B48] pt-6">
+                    <div className="font-bold">{formCode}</div>
+                    <div className="text-slate-500">Rev {settings?.form_revision || '00'}</div>
+                  </div>
+                  <div className="flex justify-center">
+                    {layout.showLogo ? (
+                      <img
+                        src="/assets/aistudio/WhatsApp_Image_2026-12-23_at_11.03.12_AM_6b5482de.jpeg"
+                        alt="DTC"
+                        className="h-10 w-auto object-contain"
+                      />
+                    ) : (
+                      <div className="font-serif font-bold text-[#0B2B48] text-xs pt-2">DTC</div>
+                    )}
+                  </div>
+                  <div className="justify-self-end w-24 border border-[#C2AB78] bg-white text-center">
+                    <div className="bg-slate-100 border-b border-[#C2AB78] py-0.5 text-[6.5px] font-mono font-bold truncate px-1">
+                      {docRef || 'DTC/YY/XXXX'}
                     </div>
-                  )}
-                  <div className="min-w-0">
-                    <div className="font-display font-extrabold text-[10px] uppercase truncate">{layout.headerTitle || 'Dorar Tammam Contracting EST'}</div>
-                    <div className="text-[8px] text-slate-300 truncate">{layout.headerSubtitle || 'Calibration Laboratory'}</div>
-                  </div>
-                </div>
-                <div className="text-right font-mono shrink-0">
-                  <div className="font-bold">{docRef || 'DRAFT-CERT'}</div>
-                  <div className="text-[7px] text-red-200">{mode.kind === 'revise' ? 'REVISED ISSUE' : 'REV 1'}</div>
-                </div>
-              </div>
-
-              <div className="p-4 space-y-3">
-                <div className="grid grid-cols-3 gap-2 bg-[#F4F6F8] border border-slate-200 p-2 rounded-xs font-mono">
-                  <div><div className="text-[7px] text-[#756E62]">CAL DATE</div><div className="font-bold">{calDate || '—'}</div></div>
-                  <div><div className="text-[7px] text-[#756E62]">NEXT DUE</div><div className="font-bold">{dueDate || '—'}</div></div>
-                  <div><div className="text-[7px] text-[#756E62]">WORK ORDER</div><div className="font-bold">{mode.workOrder?.reference_code || '—'}</div></div>
-                </div>
-
-                <div>
-                  <div className="font-display font-bold text-[8px] uppercase border-l-2 border-[#D92014] pl-1.5 mb-1">Customer &amp; Unit Under Test</div>
-                  <div className="grid grid-cols-2 gap-1 text-[8px]">
-                    <div><span className="text-[#756E62]">Customer:</span> {displayCustomer}</div>
-                    <div><span className="text-[#756E62]">Instrument:</span> {displayInstrument}</div>
+                    <div className="py-1 text-base font-light tracking-widest text-slate-600 leading-none">CAL</div>
+                    <div className="border-t border-slate-200 px-1 py-0.5 text-[6px] text-slate-600">
+                      <span className="font-bold">Next Cal:</span> {dueDate || 'N/A'}
+                    </div>
                   </div>
                 </div>
 
-                {layout.showEnvironmental && (
-                  <div className="border-t border-slate-100 pt-2">
-                    <div className="font-display font-bold text-[8px] uppercase border-l-2 border-[#D92014] pl-1.5 mb-1">Environmental Conditions</div>
-                    <div className="text-[8px] text-[#756E62]">Populated automatically from saved work order readings (Temp °C, %RH, hPa).</div>
+                {/* Serif gold title */}
+                <div className="text-center border-b border-[#C2AB78] pb-1">
+                  <div className="font-serif text-sm font-bold tracking-wider text-[#9D7C38]">
+                    CERTIFICATE OF CALIBRATION
                   </div>
-                )}
-
-                {layout.showReferenceStandards && (
-                  <div className="border-t border-slate-100 pt-2">
-                    <div className="font-display font-bold text-[8px] uppercase border-l-2 border-[#D92014] pl-1.5 mb-1">Reference Standards Used</div>
-                    <div className="bg-[#0B2B48] text-white px-2 py-0.5 text-[7px] font-bold">Standard | Cert # | Traceability | Due</div>
-                    <div className="border border-slate-200 px-2 py-1 text-[7px] text-[#756E62]">Snapshot of linked reference standards</div>
-                  </div>
-                )}
-
-                <div className="border-t border-slate-100 pt-2">
-                  <div className="font-display font-bold text-[8px] uppercase border-l-2 border-[#D92014] pl-1.5 mb-1">Page 2+: Multi-Function Measurement Tables</div>
-                  <div className="bg-[#0B2B48] text-white px-2 py-0.5 text-[7px] font-bold">
-                    Point | Nom | Ref {layout.showAsFound ? '| AF | Err | Sts ' : ''}{layout.showAsLeft ? '| AL | Err | Sts ' : ''}| Limits
-                  </div>
-                  <div className="border border-slate-200 px-2 py-1 text-[7px] text-[#756E62]">Auto-paginated across multiple A4 pages for unlimited test points</div>
                 </div>
 
-                {layout.showUncertainty && (
-                  <div className="border-t border-slate-100 pt-2 text-[7px] text-[#756E62] leading-relaxed">
-                    <strong className="text-[#0B2B48]">Uncertainty Statement:</strong> {layout.uncertaintyStatement || settings?.uncertainty_statement_template}
+                <div className="flex justify-end">
+                  <div className="border border-slate-400 px-2.5 py-0.5 text-[7px] font-bold">
+                    Page Number : 1 of 3
                   </div>
-                )}
+                </div>
 
-                {(layout.showSignatures || layout.showQrVerification) && (
-                  <div className="border-t border-slate-200 pt-3 flex items-end justify-between gap-2">
-                    {layout.showSignatures && (
-                      <div className="flex-1">
-                        <div className="border-b border-[#0B2B48] mb-1 h-4" />
-                        <div className="font-bold text-[8px]">{signatoryName || 'Authorized Signatory'}</div>
-                        <div className="text-[7px] text-[#756E62]">{signatoryTitle}</div>
-                      </div>
-                    )}
-                    {layout.showQrVerification && (
-                      <div className="w-12 h-12 border border-slate-300 bg-[#F4F6F8] flex items-center justify-center text-[6px] font-mono font-bold text-[#0B2B48] text-center shrink-0">
-                        SHA-256<br />QR CODE
+                {/* 2-column metadata grid */}
+                <div className="grid grid-cols-2 gap-3 text-[7px] leading-snug">
+                  <div className="space-y-0.5">
+                    <div><span className="font-bold">Certificate Number :</span> <span className="font-mono font-semibold text-[#0B2B48]">{docRef || 'DRAFT'}</span></div>
+                    <div><span className="font-bold">Customer Name :</span> {displayCustomer}</div>
+                    <div><span className="font-bold">Test Item Name :</span> {displayInstrument}</div>
+                    <div><span className="font-bold">Calibration Date :</span> <span className="font-mono">{calDate || '—'}</span></div>
+                    <div><span className="font-bold">Due Date :</span> <span className="font-mono">{dueDate || 'Not recorded'}</span></div>
+                    <div><span className="font-bold">Work Order :</span> <span className="font-mono">{mode.workOrder?.reference_code || '—'}</span></div>
+                  </div>
+                  <div className="space-y-0.5">
+                    <div><span className="font-bold">ID # :</span> {mode.workOrder?.instrument?.asset_tag || 'N/A'}</div>
+                    <div><span className="font-bold">Specifications :</span> {mode.workOrder?.instrument?.measurement_range || 'Per Mfg Spec'}</div>
+                    {layout.showEnvironmental && (
+                      <div className="pt-1">
+                        <div className="font-bold text-[#0B2B48] underline text-[6.8px]">ENVIRONMENTAL CONDITION</div>
+                        <div>Temp / RH loaded from saved work order readings</div>
                       </div>
                     )}
                   </div>
+                </div>
+
+                {/* Bordered 2-col narrative box */}
+                <div className="grid grid-cols-2 gap-2.5 pt-1">
+                  <div className="border border-slate-400 p-2 text-[6.4px] leading-relaxed space-y-1">
+                    <p>{layout.certificationStatement || 'Traceable SI calibration certification statement.'}</p>
+                    <div className="font-bold text-[#0B2B48] underline">Measurement Method(s)</div>
+                    <div>- {formCode} Rev No.{settings?.form_revision || '00'}</div>
+                  </div>
+                  <div className="text-[6.4px] leading-relaxed space-y-1">
+                    <div><span className="font-bold text-[#0B2B48]">Test Summary:</span> {displayInstrument} calibrated against traceable standards.</div>
+                    <div><span className="font-bold text-[#0B2B48] underline">Correction:</span> STD reading - UUC reading</div>
+                    {layout.showUncertainty && (
+                      <div className="text-slate-600">Expanded uncertainty stated when recorded (k={settings?.default_coverage_factor ?? 2}).</div>
+                    )}
+                  </div>
+                </div>
+
+                {/* NOTE & STABILITY */}
+                <div className="grid grid-cols-2 gap-2.5 text-[6.2px] text-slate-600 pt-0.5">
+                  <div><span className="font-bold text-[#0B2B48]">NOTE:</span> {layout.disclaimer || 'Results concern only the item tested.'}</div>
+                  <div><span className="font-bold text-[#0B2B48]">STABILITY:</span> Readings reflect conditions at time of calibration.</div>
+                </div>
+
+                {/* Gray signature / stamp bar */}
+                {layout.showSignatures && (
+                  <div className="border border-slate-300">
+                    <div className="bg-[#DFE1E4] grid grid-cols-2 text-[6.8px] font-bold px-2 py-0.5 border-b border-slate-300">
+                      <div className="flex justify-between pr-3"><span>Approval by</span><span>Stamp</span></div>
+                      <div className="flex justify-between pl-2 border-l border-slate-300"><span>Calibrated By</span><span>Stamp</span></div>
+                    </div>
+                    <div className="grid grid-cols-2 text-[6.5px] px-2 py-2.5">
+                      <div className="flex justify-between items-center pr-2">
+                        <div>
+                          <div className="font-bold text-[#0B2B48]">{signatoryName || 'QA Signatory'}</div>
+                          <div className="text-slate-500">{signatoryTitle}</div>
+                        </div>
+                        <div className="w-10 h-6 border border-dashed border-slate-300 flex items-center justify-center text-[5px] text-slate-400">STAMP</div>
+                      </div>
+                      <div className="flex justify-between items-center pl-2 border-l border-slate-200">
+                        <div>
+                          <div className="font-bold text-[#0B2B48]">{mode.workOrder?.assigned_technician?.full_name || 'Technician'}</div>
+                          <div className="text-slate-500">{calDate}</div>
+                        </div>
+                        <div className="w-10 h-6 border border-dashed border-slate-300 flex items-center justify-center text-[5px] text-slate-400">STAMP</div>
+                      </div>
+                    </div>
+                  </div>
                 )}
-              </div>
-              <div className="bg-[#F4F6F8] border-t border-slate-200 px-4 py-1.5 flex justify-between text-[7px] text-[#756E62] font-mono">
-                <span>{docRef || 'CERTIFICATE'}</span>
-                <span>Page 1 of N</span>
+
+                {/* QR verification bar */}
+                {layout.showQrVerification && (
+                  <div className="bg-slate-50 border border-slate-200 px-2 py-1.5 flex items-center gap-2">
+                    <div className="w-7 h-7 border border-slate-300 bg-white flex items-center justify-center text-[5px] font-mono font-bold text-[#0B2B48] text-center shrink-0">
+                      QR
+                    </div>
+                    <div className="text-[6px] text-slate-600">
+                      <div className="font-bold text-[#0B2B48]">DIGITAL CERTIFICATE VERIFICATION</div>
+                      <div>Public SHA-256 token lookup · {publicShowCustomer ? 'Shows customer org' : 'Customer org hidden'}</div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Compact preview note for pages 2 & 3 */}
+                <div className="text-center text-[6px] text-slate-500 border-t border-[#C2AB78] pt-1.5 font-mono">
+                  Page 2+: TEST RESULT (Grouped multi-function table + Correction + Limits) · Final Page: REFERENCE STANDARD USED + End of Certificate
+                </div>
               </div>
             </div>
           </div>
@@ -347,8 +420,8 @@ export function CertificateDesignerModal({
 
         <div className="px-5 py-3 border-t border-slate-200 bg-[#F4F6F8] flex items-center justify-end gap-2">
           <Button type="button" variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" size="sm" disabled={submitting || !docRef.trim()}>
-            {submitting ? 'Generating Multi-Page PDF...' : mode.kind === 'revise' ? 'Issue Revised PDF' : 'Generate & Issue PDF'}
+          <Button type="submit" variant="primary" size="sm" disabled={submitting || !docRef.trim() || (mode.kind === 'revise' && revisionReason.trim().length < 3)}>
+            {submitting ? 'Generating DTC-TC-006/F02 PDF...' : mode.kind === 'revise' ? 'Issue Revised PDF' : 'Generate & Issue PDF'}
           </Button>
         </div>
       </form>

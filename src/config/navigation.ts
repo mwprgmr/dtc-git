@@ -13,6 +13,7 @@ import {
   BarChart3,
   Users,
   Settings,
+  BookOpen,
 } from 'lucide-react';
 import type { UserRole } from '../types/database';
 
@@ -154,6 +155,15 @@ export const NAVIGATION_ITEMS: NavItemConfig[] = [
     allowedRoles: ['Admin', 'Manager'],
     section: 'Administration',
     description: 'System configuration, Supabase integration readiness, and lab profile.',
+  },
+  {
+    id: 'user-guide',
+    label: 'User Guide',
+    path: '/user-guide',
+    icon: BookOpen,
+    allowedRoles: ALL_ROLES,
+    section: 'Administration',
+    description: 'Step-by-step operating guide covering Admin, Manager, Technician, QA, and Customer workflows.',
   },
 ];
 

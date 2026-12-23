@@ -117,6 +117,12 @@ export function CalibrationLabelModal({
             <label className="inline-flex items-center gap-1.5"><input type="checkbox" checked={showSerial} onChange={(e) => setShowSerial(e.target.checked)} /> Serial No.</label>
             <label className="inline-flex items-center gap-1.5"><input type="checkbox" checked={showCustomer} onChange={(e) => setShowCustomer(e.target.checked)} /> Customer</label>
           </div>
+          <div className="text-[10px] text-[#756E62]">
+            QR target:{' '}
+            <span className="font-semibold text-[#0B2B48]">
+              {target.verificationUrl ? 'Certificate Verification URL (/verify/...)' : 'Instrument Asset Tag Lookup'}
+            </span>
+          </div>
         </div>
 
         {/* Printable Label Surface */}

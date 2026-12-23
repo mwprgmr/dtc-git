@@ -63,16 +63,28 @@ export interface LabSettingsRecord {
   lab_division: string;
   address: string;
   phone: string | null;
+  fax?: string | null;
   email: string | null;
   website: string | null;
+  cr_number?: string | null;
+  vat_number?: string | null;
+  main_office_address?: string | null;
+  form_code?: string;
+  form_revision?: string;
+  form_effective_date?: string;
   work_order_prefix: string;
   work_order_next_seq: number;
   certificate_prefix: string;
   certificate_next_seq: number;
+  certificate_number_format?: 'PREFIX-YYYY-SEQ' | 'DTC/YY/XXXX' | 'DTC YY MM XX';
   default_coverage_factor: number;
   default_guardband_percent: number;
   certificate_disclaimer: string;
   uncertainty_statement_template: string;
+  decision_rule_default?: string;
+  certification_statement_template?: string;
+  stability_statement_template?: string;
+  public_verify_show_customer?: boolean;
   default_signatory_name: string | null;
   default_signatory_title: string | null;
   updated_at?: string;
@@ -256,7 +268,10 @@ export interface CertificateLayoutConfig {
   showQrVerification?: boolean;
   headerTitle?: string;
   headerSubtitle?: string;
+  decisionRule?: string;
   uncertaintyStatement?: string;
+  certificationStatement?: string;
+  stabilityStatement?: string;
   disclaimer?: string;
 }
 
@@ -267,8 +282,12 @@ export interface CertificateRecord {
   customer_id: string;
   document_reference: string | null;
   previous_certificate_id?: string | null;
+  superseded_by_certificate_id?: string | null;
   revision_number?: number;
   revision_reason?: string | null;
+  form_code?: string | null;
+  decision_rule_text?: string | null;
+  public_verify_show_customer?: boolean;
   calibration_date?: string | null;
   due_date?: string | null;
   authorized_signatory_name?: string | null;
@@ -279,6 +298,7 @@ export interface CertificateRecord {
   verification_code_hint: string | null;
   qr_enabled: boolean;
   status: CertificateStatus;
+  generated_by?: string | null;
   qa_approved_by: string | null;
   qa_approved_at: string | null;
   issued_at: string | null;
@@ -288,6 +308,8 @@ export interface CertificateRecord {
   customer?: { name: string } | null;
   instrument?: { name: string; asset_tag: string | null; serial_number?: string | null; last_calibration_date?: string | null; next_due_date?: string | null } | null;
   work_order?: { reference_code: string | null } | null;
+  generated_by_profile?: { full_name: string } | null;
+  qa_approved_profile?: { full_name: string } | null;
 }
 
 export interface ReferenceStandardRecord {

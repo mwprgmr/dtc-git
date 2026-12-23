@@ -129,6 +129,13 @@ export async function apiRequest<T>(
 
   if (!response.ok) {
     const info = extractErrorInfo(payload, response.status);
+    if (response.status === 503 && info.code === 'SUPABASE_NOT_CONFIGURED') {
+      const { dispatchDirectSupabaseApi } = await import('./directSupabaseApi');
+      const fallbackResult = await dispatchDirectSupabaseApi(path, method, body);
+      if (fallbackResult !== undefined) {
+        return fallbackResult as T;
+      }
+    }
     throw new ApiError(info.message, response.status, info.code, info.details, info.hint);
   }
 

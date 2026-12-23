@@ -711,10 +711,11 @@ export function WorkOrdersLivePage() {
   const [refVal, setRefVal] = useState('');
   const [indVal, setIndVal] = useState('');
 
-  // QA + Certificate Designer
+  // QA + Certificate Designer + Instant QR Label
   const [qaComments, setQaComments] = useState('');
   const [designerMode, setDesignerMode] = useState<CertificateDesignerMode | null>(null);
-  const [generatedUrl, setGeneratedUrl] = useState<string | null>(null);
+  const [generatedCert, setGeneratedCert] = useState<{ url: string; certRef: string } | null>(null);
+  const [labelTarget, setLabelTarget] = useState<LabelTarget | null>(null);
 
   const loadList = useCallback(async () => {
     if (!isConfigured || !accessToken) return;
@@ -743,7 +744,7 @@ export function WorkOrdersLivePage() {
       if (!accessToken) return;
       setDetailError(null);
       setQaNotice(null);
-      setGeneratedUrl(null);
+      setGeneratedCert(null);
       try {
         const res = await apiRequest<{
           workOrder: RecentWorkOrder;
@@ -1217,10 +1218,40 @@ export function WorkOrdersLivePage() {
                     <FilePlus2 className="w-3.5 h-3.5" />
                     Open Certificate Designer &amp; Issue PDF
                   </Button>
-                  {generatedUrl && (
-                    <div className="text-xs bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg p-3">
-                      PDF generated and uploaded to Supabase Storage. Verification URL:{' '}
-                      <span className="font-mono break-all">{generatedUrl}</span>
+                  {generatedCert && (
+                    <div className="text-xs bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg p-3 space-y-2">
+                      <div>
+                        Certificate <span className="font-mono font-bold">{generatedCert.certRef}</span> PDF generated and uploaded to Supabase Storage.
+                      </div>
+                      <div>
+                        Verification link:{' '}
+                        <Link
+                          to={generatedCert.url.replace(/^https?:\/\/[^/]+/, '')}
+                          className="font-mono underline text-[#0B2B48] break-all"
+                        >
+                          {generatedCert.url}
+                        </Link>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="navy"
+                        size="sm"
+                        onClick={() =>
+                          setLabelTarget({
+                            assetTag: detailOrder.instrument?.asset_tag || detailOrder.instrument_id?.slice(0, 8) || 'ASSET',
+                            name: detailOrder.instrument?.name || 'Instrument',
+                            customerName: detailOrder.customer?.name || 'Customer',
+                            certificateNumber: generatedCert.certRef,
+                            serialNumber: detailOrder.instrument?.serial_number || null,
+                            lastCalibrationDate: detailOrder.calibration_date || new Date().toISOString().slice(0, 10),
+                            nextDueDate: detailOrder.due_date || null,
+                            verificationUrl: generatedCert.url,
+                          })
+                        }
+                      >
+                        <QrCode className="w-3.5 h-3.5" />
+                        Print Label with Verification QR
+                      </Button>
                     </div>
                   )}
                 </div>
@@ -1233,11 +1264,12 @@ export function WorkOrdersLivePage() {
       <CertificateDesignerModal
         mode={designerMode}
         onClose={() => setDesignerMode(null)}
-        onIssued={(verificationUrl) => {
-          setGeneratedUrl(verificationUrl);
+        onIssued={(verificationUrl, certRef) => {
+          setGeneratedCert({ url: verificationUrl, certRef });
           if (selectedId) void Promise.all([loadDetails(selectedId), loadList()]);
         }}
       />
+      <CalibrationLabelModal target={labelTarget} onClose={() => setLabelTarget(null)} />
     </div>
   );
 }
@@ -1253,6 +1285,7 @@ export function CertificatesLivePage() {
   const [loading, setLoading] = useState(isConfigured);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [revisedCert, setRevisedCert] = useState<{ url: string; certRef: string; row?: CertificateRecord } | null>(null);
   const [labelTarget, setLabelTarget] = useState<LabelTarget | null>(null);
   const [designerMode, setDesignerMode] = useState<CertificateDesignerMode | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
@@ -1284,7 +1317,14 @@ export function CertificatesLivePage() {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
     if (!res.ok) {
-      setError('Failed to download certificate PDF.');
+      let msg = `Failed to download certificate PDF (HTTP ${res.status}).`;
+      try {
+        const errBody = (await res.json()) as { error?: string };
+        if (errBody.error) msg = errBody.error;
+      } catch {
+        // non-JSON response
+      }
+      setError(msg);
       return;
     }
     const blob = await res.blob();
@@ -1323,9 +1363,41 @@ export function CertificatesLivePage() {
       </div>
 
       {notice && (
-        <div className="text-xs bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg p-3 flex items-center justify-between gap-2">
-          <span>{notice}</span>
-          <button type="button" onClick={() => setNotice(null)} className="text-emerald-700 hover:text-emerald-950"><X className="w-3.5 h-3.5" /></button>
+        <div className="text-xs bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="space-y-1">
+            <div>{notice}</div>
+            {revisedCert && (
+              <div className="flex flex-wrap items-center gap-3">
+                <Link
+                  to={revisedCert.url.replace(/^https?:\/\/[^/]+/, '')}
+                  className="font-mono text-[11px] underline text-[#0B2B48] break-all"
+                >
+                  Open Verification Page
+                </Link>
+                {revisedCert.row && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLabelTarget({
+                        assetTag: revisedCert.row!.instrument?.asset_tag || revisedCert.row!.instrument_id.slice(0, 8),
+                        name: revisedCert.row!.instrument?.name || 'Instrument',
+                        customerName: revisedCert.row!.customer?.name || 'Customer',
+                        certificateNumber: revisedCert.certRef,
+                        serialNumber: revisedCert.row!.instrument?.serial_number || null,
+                        lastCalibrationDate: revisedCert.row!.calibration_date || revisedCert.row!.instrument?.last_calibration_date || null,
+                        nextDueDate: revisedCert.row!.due_date || revisedCert.row!.instrument?.next_due_date || null,
+                        verificationUrl: revisedCert.url,
+                      })
+                    }
+                    className="font-semibold text-[#0B2B48] underline cursor-pointer"
+                  >
+                    Print Label with Verification QR
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+          <button type="button" onClick={() => { setNotice(null); setRevisedCert(null); }} className="text-emerald-700 hover:text-emerald-950 self-start"><X className="w-3.5 h-3.5" /></button>
         </div>
       )}
 
@@ -1447,7 +1519,11 @@ export function CertificatesLivePage() {
         mode={designerMode}
         onClose={() => setDesignerMode(null)}
         onIssued={(verificationUrl, certRef) => {
-          setNotice(`Revised certificate ${certRef} issued. Verification URL: ${verificationUrl}`);
+          const prevRow = designerMode?.previousCertificateId
+            ? rows.find((r) => r.id === designerMode.previousCertificateId)
+            : undefined;
+          setRevisedCert({ url: verificationUrl, certRef, row: prevRow });
+          setNotice(`Revised certificate ${certRef} issued.`);
           void load();
         }}
       />

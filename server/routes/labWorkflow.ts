@@ -43,16 +43,28 @@ const labSettingsSchema = z.object({
   lab_division: z.string().trim().min(2).max(160).optional(),
   address: z.string().trim().min(2).max(260).optional(),
   phone: z.string().trim().max(60).optional().nullable(),
+  fax: z.string().trim().max(60).optional().nullable(),
   email: z.string().trim().email().max(160).optional().nullable().or(z.literal('')),
   website: z.string().trim().max(160).optional().nullable(),
+  cr_number: z.string().trim().max(60).optional().nullable(),
+  vat_number: z.string().trim().max(60).optional().nullable(),
+  main_office_address: z.string().trim().max(300).optional().nullable(),
+  form_code: z.string().trim().min(2).max(40).optional(),
+  form_revision: z.string().trim().max(20).optional(),
+  form_effective_date: z.string().trim().max(40).optional(),
   work_order_prefix: z.string().trim().min(1).max(16).optional(),
   work_order_next_seq: z.coerce.number().int().min(1).optional(),
   certificate_prefix: z.string().trim().min(1).max(20).optional(),
   certificate_next_seq: z.coerce.number().int().min(1).optional(),
+  certificate_number_format: z.enum(['PREFIX-YYYY-SEQ', 'DTC/YY/XXXX', 'DTC YY MM XX']).optional(),
   default_coverage_factor: z.coerce.number().positive().max(10).optional(),
   default_guardband_percent: z.coerce.number().min(0).max(99).optional(),
-  certificate_disclaimer: z.string().trim().max(1000).optional(),
-  uncertainty_statement_template: z.string().trim().max(1000).optional(),
+  certificate_disclaimer: z.string().trim().max(1200).optional(),
+  uncertainty_statement_template: z.string().trim().max(1200).optional(),
+  decision_rule_default: z.string().trim().max(1200).optional(),
+  certification_statement_template: z.string().trim().max(1200).optional(),
+  stability_statement_template: z.string().trim().max(1000).optional(),
+  public_verify_show_customer: z.boolean().optional(),
   default_signatory_name: z.string().trim().max(120).optional().nullable(),
   default_signatory_title: z.string().trim().max(120).optional().nullable(),
 });
@@ -291,8 +303,11 @@ labWorkflowRouter.patch(
       .single();
 
     if (error || !data) {
-      res.status(error ? 500 : 404).json({
-        error: error?.message || 'Work order not found or update denied.',
+      const isAdminOrMgr = req.userProfile!.role === 'Admin' || req.userProfile!.role === 'Manager';
+      res.status(isAdminOrMgr ? (error ? 500 : 404) : 403).json({
+        error: isAdminOrMgr
+          ? error?.message || 'Work order not found or update denied.'
+          : 'Unable to update workspace metadata. Confirm this work order is assigned to you.',
         code: error?.code,
       });
       return;
@@ -533,7 +548,13 @@ labWorkflowRouter.put(
         .eq('id', id)
         .eq('work_order_id', workOrderId);
       if (error) {
-        res.status(500).json({ error: error.message || 'Failed to update measurement point.', code: error.code });
+        const isAdminOrMgr = req.userProfile!.role === 'Admin' || req.userProfile!.role === 'Manager';
+        res.status(isAdminOrMgr ? 500 : 403).json({
+          error: isAdminOrMgr
+            ? error.message || 'Failed to update measurement point.'
+            : 'Unable to update measurement point. Confirm this work order is assigned to you and still in progress.',
+          code: error.code,
+        });
         return;
       }
     }
@@ -541,7 +562,13 @@ labWorkflowRouter.put(
     if (toInsert.length > 0) {
       const { error } = await client.from('calibration_measurements').insert(toInsert);
       if (error) {
-        res.status(500).json({ error: error.message || 'Failed to insert measurement points.', code: error.code });
+        const isAdminOrMgr = req.userProfile!.role === 'Admin' || req.userProfile!.role === 'Manager';
+        res.status(isAdminOrMgr ? 500 : 403).json({
+          error: isAdminOrMgr
+            ? error.message || 'Failed to insert measurement points.'
+            : 'Unable to save measurement points. Confirm this work order is assigned to you and still in progress.',
+          code: error.code,
+        });
         return;
       }
     }
@@ -566,10 +593,26 @@ labWorkflowRouter.put(
       (allMeas || []).map((m) => (m.pass_fail_as_left || 'unrated') as 'unrated' | 'pass' | 'fail' | 'marginal')
     );
 
-    await client
+    const { error: rollupErr } = await client
       .from('work_orders')
       .update({ as_found_status: asFoundSummary, as_left_status: asLeftSummary })
       .eq('id', workOrderId);
+
+    if (rollupErr) {
+      res.status(500).json({
+        error: rollupErr.message || 'Saved points, but failed to update work order status summary.',
+        code: rollupErr.code,
+      });
+      return;
+    }
+
+    if ((allMeas || []).length > 0) {
+      await client
+        .from('work_orders')
+        .update({ status: 'in_progress' })
+        .eq('id', workOrderId)
+        .in('status', ['draft', 'scheduled']);
+    }
 
     await recordAuditLog(client, {
       actorId: req.userProfile!.id,

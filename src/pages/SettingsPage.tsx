@@ -33,18 +33,30 @@ export function SettingsPage() {
     lab_division: 'Calibration Laboratory',
     address: 'Riyadh, Saudi Arabia',
     phone: '',
+    fax: '',
     email: '',
     website: '',
+    cr_number: '',
+    vat_number: '',
+    main_office_address: '',
+    form_code: 'DTC-TC-006/F02',
+    form_revision: '00',
+    form_effective_date: '01 DEC 2024',
     work_order_prefix: 'WO',
     work_order_next_seq: 1,
-    certificate_prefix: 'DTC-CAL',
+    certificate_prefix: 'DTC',
     certificate_next_seq: 1,
+    certificate_number_format: 'DTC/YY/XXXX',
     default_coverage_factor: 2,
     default_guardband_percent: 0,
     default_signatory_name: '',
     default_signatory_title: 'Quality Assurance Reviewer',
     uncertainty_statement_template: '',
+    decision_rule_default: '',
+    certification_statement_template: '',
+    stability_statement_template: '',
     certificate_disclaimer: '',
+    public_verify_show_customer: true,
   });
   const [labLoading, setLabLoading] = useState(false);
   const [labSaving, setLabSaving] = useState(false);
@@ -78,18 +90,30 @@ export function SettingsPage() {
           lab_division: labForm.lab_division,
           address: labForm.address,
           phone: labForm.phone || null,
+          fax: labForm.fax || null,
           email: labForm.email || null,
           website: labForm.website || null,
+          cr_number: labForm.cr_number || null,
+          vat_number: labForm.vat_number || null,
+          main_office_address: labForm.main_office_address || null,
+          form_code: labForm.form_code || 'DTC-TC-006/F02',
+          form_revision: labForm.form_revision || '00',
+          form_effective_date: labForm.form_effective_date || '01 DEC 2024',
           work_order_prefix: labForm.work_order_prefix,
           work_order_next_seq: Number(labForm.work_order_next_seq) || 1,
           certificate_prefix: labForm.certificate_prefix,
           certificate_next_seq: Number(labForm.certificate_next_seq) || 1,
+          certificate_number_format: labForm.certificate_number_format || 'PREFIX-YYYY-SEQ',
           default_coverage_factor: Number(labForm.default_coverage_factor) || 2,
           default_guardband_percent: Number(labForm.default_guardband_percent) || 0,
           default_signatory_name: labForm.default_signatory_name || null,
           default_signatory_title: labForm.default_signatory_title || null,
           uncertainty_statement_template: labForm.uncertainty_statement_template || '',
+          decision_rule_default: labForm.decision_rule_default || '',
+          certification_statement_template: labForm.certification_statement_template || '',
+          stability_statement_template: labForm.stability_statement_template || '',
           certificate_disclaimer: labForm.certificate_disclaimer || '',
+          public_verify_show_customer: labForm.public_verify_show_customer !== false,
         },
       });
       setLabForm(res.settings);
@@ -297,6 +321,45 @@ SUPABASE_SERVICE_ROLE_KEY=<service-role-secret>`}
               <input type="number" step="0.1" min={0} max={99} value={labForm.default_guardband_percent ?? 0} onChange={(e) => setLabForm((p) => ({ ...p, default_guardband_percent: Number(e.target.value) }))} className="w-full px-3 py-1.5 rounded border border-slate-300 font-mono" />
             </label>
             <label className="space-y-1">
+              <span className="font-semibold text-[#756E62]">Certificate Number Format</span>
+              <select
+                value={labForm.certificate_number_format || 'PREFIX-YYYY-SEQ'}
+                onChange={(e) => setLabForm((p) => ({ ...p, certificate_number_format: e.target.value as LabSettingsRecord['certificate_number_format'] }))}
+                className="w-full px-3 py-1.5 rounded border border-slate-300 bg-white font-mono"
+              >
+                <option value="DTC/YY/XXXX">DTC/YY/XXXX (SOP DTC-TC-006 §8.2.2)</option>
+                <option value="DTC YY MM XX">DTC YY MM XX</option>
+                <option value="PREFIX-YYYY-SEQ">PREFIX-YYYY-00001</option>
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold text-[#756E62]">Form Code</span>
+              <input value={labForm.form_code || ''} onChange={(e) => setLabForm((p) => ({ ...p, form_code: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-slate-300 font-mono" placeholder="DTC-TC-006/F02" />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold text-[#756E62]">Form Revision / Effective Date</span>
+              <div className="flex gap-2">
+                <input value={labForm.form_revision || ''} onChange={(e) => setLabForm((p) => ({ ...p, form_revision: e.target.value }))} className="w-16 px-2 py-1.5 rounded border border-slate-300 font-mono" placeholder="00" />
+                <input value={labForm.form_effective_date || ''} onChange={(e) => setLabForm((p) => ({ ...p, form_effective_date: e.target.value }))} className="flex-1 px-2 py-1.5 rounded border border-slate-300 font-mono" placeholder="01 DEC 2024" />
+              </div>
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold text-[#756E62]">CR Number (Footer)</span>
+              <input value={labForm.cr_number || ''} onChange={(e) => setLabForm((p) => ({ ...p, cr_number: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-slate-300 font-mono" placeholder="Optional official CR #" />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold text-[#756E62]">VAT Number (Footer)</span>
+              <input value={labForm.vat_number || ''} onChange={(e) => setLabForm((p) => ({ ...p, vat_number: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-slate-300 font-mono" placeholder="Optional official VAT #" />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold text-[#756E62]">Fax (Footer)</span>
+              <input value={labForm.fax || ''} onChange={(e) => setLabForm((p) => ({ ...p, fax: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-slate-300 font-mono" />
+            </label>
+            <label className="space-y-1 sm:col-span-3">
+              <span className="font-semibold text-[#756E62]">Main Office Address (Footer)</span>
+              <input value={labForm.main_office_address || ''} onChange={(e) => setLabForm((p) => ({ ...p, main_office_address: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-slate-300" />
+            </label>
+            <label className="space-y-1">
               <span className="font-semibold text-[#756E62]">Default Signatory Name</span>
               <input value={labForm.default_signatory_name || ''} onChange={(e) => setLabForm((p) => ({ ...p, default_signatory_name: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-slate-300" />
             </label>
@@ -304,12 +367,32 @@ SUPABASE_SERVICE_ROLE_KEY=<service-role-secret>`}
               <span className="font-semibold text-[#756E62]">Default Signatory Title</span>
               <input value={labForm.default_signatory_title || ''} onChange={(e) => setLabForm((p) => ({ ...p, default_signatory_title: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-slate-300" />
             </label>
+            <label className="inline-flex items-center gap-2 sm:col-span-3 text-[#0B2B48] font-medium cursor-pointer pt-1">
+              <input
+                type="checkbox"
+                checked={labForm.public_verify_show_customer !== false}
+                onChange={(e) => setLabForm((p) => ({ ...p, public_verify_show_customer: e.target.checked }))}
+              />
+              Display customer organization name by default on public QR verification pages
+            </label>
+            <label className="space-y-1 sm:col-span-3">
+              <span className="font-semibold text-[#756E62]">Certification &amp; Traceability Statement</span>
+              <textarea rows={2} value={labForm.certification_statement_template || ''} onChange={(e) => setLabForm((p) => ({ ...p, certification_statement_template: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-slate-300" />
+            </label>
+            <label className="space-y-1 sm:col-span-3">
+              <span className="font-semibold text-[#756E62]">Default Decision Rule Statement</span>
+              <textarea rows={2} value={labForm.decision_rule_default || ''} onChange={(e) => setLabForm((p) => ({ ...p, decision_rule_default: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-slate-300" />
+            </label>
             <label className="space-y-1 sm:col-span-3">
               <span className="font-semibold text-[#756E62]">Uncertainty Statement Template</span>
               <textarea rows={2} value={labForm.uncertainty_statement_template || ''} onChange={(e) => setLabForm((p) => ({ ...p, uncertainty_statement_template: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-slate-300" />
             </label>
             <label className="space-y-1 sm:col-span-3">
-              <span className="font-semibold text-[#756E62]">Certificate Disclaimer / Scope Note</span>
+              <span className="font-semibold text-[#756E62]">Stability Statement</span>
+              <textarea rows={2} value={labForm.stability_statement_template || ''} onChange={(e) => setLabForm((p) => ({ ...p, stability_statement_template: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-slate-300" />
+            </label>
+            <label className="space-y-1 sm:col-span-3">
+              <span className="font-semibold text-[#756E62]">Certificate NOTE / Disclaimer</span>
               <textarea rows={2} value={labForm.certificate_disclaimer || ''} onChange={(e) => setLabForm((p) => ({ ...p, certificate_disclaimer: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-slate-300" />
             </label>
           </div>
@@ -326,12 +409,14 @@ SUPABASE_SERVICE_ROLE_KEY=<service-role-secret>`}
         <ol className="text-xs text-slate-700 space-y-2 list-decimal list-inside leading-relaxed">
           <li>Create or connect your PostgreSQL project in the Supabase Dashboard.</li>
           <li>
-            Apply these 4 migrations in order via Supabase CLI (<code className="font-mono text-[11px]">supabase db push</code>) or SQL Editor:
+            Apply these 6 migrations in order via Supabase CLI (<code className="font-mono text-[11px]">supabase db push</code>) or SQL Editor:
             <ul className="mt-1.5 ml-6 space-y-1 list-disc font-mono text-[11px] text-[#0B2B48]">
               <li>supabase/migrations/20261222000001_initial_foundation.sql</li>
               <li>supabase/migrations/20261222000002_audit_hardening_and_modules.sql</li>
               <li>supabase/migrations/20261222000003_admin_rbac_and_qa_integrity.sql</li>
               <li>supabase/migrations/20261223000001_enterprise_lab_workflow.sql</li>
+              <li>supabase/migrations/20261223000002_workflow_rls_and_history_fix.sql</li>
+              <li>supabase/migrations/20261223000003_dtc_tc006_certificate_module.sql</li>
             </ul>
           </li>
           <li>

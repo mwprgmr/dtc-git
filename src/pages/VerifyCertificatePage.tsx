@@ -4,6 +4,7 @@ import { AlertCircle, CheckCircle2, ShieldAlert, XCircle } from 'lucide-react';
 import { BrandLogo } from '../components/ui/BrandLogo';
 import { LoadingSpinner } from '../components/ui/StateViews';
 import { Button } from '../components/ui/Button';
+import { supabase } from '../lib/supabase';
 
 interface VerificationResponse {
   valid: boolean;
@@ -16,12 +17,13 @@ interface VerificationResponse {
   due_date?: string;
   revoked_at?: string;
   revocation_reason?: string;
+  superseded_by_reference?: string;
   instrument_name?: string;
   instrument_asset_tag?: string;
   instrument_manufacturer?: string;
   instrument_model?: string;
   instrument_serial_number?: string;
-  customer_organization?: string;
+  customer_organization?: string | null;
   message?: string;
 }
 
@@ -35,7 +37,25 @@ export function VerifyCertificatePage() {
     setLoading(true);
     fetch(`/api/verify/${encodeURIComponent(token || '')}`)
       .then(async (res) => {
-        const data = (await res.json()) as VerificationResponse;
+        const data = (await res.json()) as VerificationResponse & { code?: string };
+        if (res.status === 503 && supabase && token) {
+          const encoded = new TextEncoder().encode(token.trim().toLowerCase());
+          const digest = await crypto.subtle.digest('SHA-256', encoded);
+          const hashHex = Array.from(new Uint8Array(digest))
+            .map((b) => b.toString(16).padStart(2, '0'))
+            .join('');
+          const { data: rpcData, error: rpcErr } = await supabase.rpc('verify_certificate_by_hash', {
+            p_token_hash: hashHex,
+          });
+          if (active) {
+            setResult(
+              rpcErr
+                ? { valid: false, reason: 'lookup_failed' }
+                : (rpcData as VerificationResponse)
+            );
+          }
+          return;
+        }
         if (active) setResult(data);
       })
       .catch(() => {
@@ -101,12 +121,12 @@ export function VerifyCertificatePage() {
                     </dd>
                   </div>
                 )}
-                <div className="py-2.5 flex justify-between gap-4">
-                  <dt className="text-[#756E62] font-semibold">Customer Organization</dt>
-                  <dd className="text-[#0B2B48] text-right">
-                    {result.customer_organization || '—'}
-                  </dd>
-                </div>
+                {result.customer_organization && (
+                  <div className="py-2.5 flex justify-between gap-4">
+                    <dt className="text-[#756E62] font-semibold">Customer Organization</dt>
+                    <dd className="text-[#0B2B48] text-right">{result.customer_organization}</dd>
+                  </div>
+                )}
                 <div className="py-2.5 flex justify-between gap-4">
                   <dt className="text-[#756E62] font-semibold">Calibration Date</dt>
                   <dd className="font-mono text-[#0B2B48]">
@@ -126,16 +146,34 @@ export function VerifyCertificatePage() {
                 Full measurement records and uncertainty statements remain on the controlled PDF certificate.
               </p>
             </div>
+          ) : result?.reason === 'superseded' ? (
+            <div className="space-y-4">
+              <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
+                <AlertCircle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                <div>
+                  <h1 className="font-display text-lg font-extrabold text-amber-900">
+                    Certificate Superseded
+                  </h1>
+                  <p className="text-xs text-amber-800 mt-0.5">
+                    Document {result.document_reference || ''} (Rev {result.revision_number ?? 1}) has been replaced by a newer revision
+                    {result.superseded_by_reference ? `: ${result.superseded_by_reference}.` : '.'}
+                  </p>
+                  {result.revocation_reason && (
+                    <p className="text-xs text-[#756E62] mt-1">Note: {result.revocation_reason}</p>
+                  )}
+                </div>
+              </div>
+            </div>
           ) : result?.reason === 'revoked' ? (
             <div className="space-y-4">
               <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-[#FEF2F1] p-4">
                 <ShieldAlert className="w-5 h-5 text-[#D92014] shrink-0 mt-0.5" />
                 <div>
                   <h1 className="font-display text-lg font-extrabold text-[#B8180E]">
-                    Certificate Revoked / Superseded
+                    Certificate Revoked
                   </h1>
                   <p className="text-xs text-[#B8180E] mt-0.5">
-                    Document {result.document_reference || ''} (Rev {result.revision_number ?? 1}) is no longer active.
+                    Document {result.document_reference || ''} (Rev {result.revision_number ?? 1}) has been revoked and is no longer valid.
                   </p>
                   {result.revocation_reason && (
                     <p className="text-xs text-[#756E62] mt-1">Reason: {result.revocation_reason}</p>
