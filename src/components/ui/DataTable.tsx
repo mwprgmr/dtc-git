@@ -43,9 +43,12 @@ export function DataTable<T>({
   if (isLoading) {
     return (
       <div className="overflow-x-auto">
-        <div className="border-b border-slate-200 bg-slate-50/70 px-5 py-2.5 flex gap-4">
+        <div className="border-b border-slate-200 bg-[#F4F6F8] px-5 py-3 flex gap-4">
           {columns.map((col) => (
-            <div key={col.key} className="text-xs font-medium text-slate-500 flex-1 whitespace-nowrap">
+            <div
+              key={col.key}
+              className="text-xs font-display font-bold text-[#756E62] flex-1 whitespace-nowrap"
+            >
               {col.header}
             </div>
           ))}
@@ -73,12 +76,12 @@ export function DataTable<T>({
     <div className="overflow-x-auto scrollbar-subtle">
       <table className="w-full border-collapse text-left">
         <thead>
-          <tr className="border-b border-slate-200 bg-slate-50/80">
+          <tr className="border-b border-slate-200 bg-[#F4F6F8]">
             {columns.map((col) => (
               <th
                 key={col.key}
                 scope="col"
-                className={`px-5 py-2.5 text-xs font-medium text-slate-600 whitespace-nowrap ${ALIGN_CLASSES[col.align ?? 'left']} ${col.className ?? ''}`}
+                className={`px-5 py-3 text-xs font-display font-bold text-[#756E62] tracking-wide whitespace-nowrap ${ALIGN_CLASSES[col.align ?? 'left']} ${col.className ?? ''}`}
               >
                 {col.header}
               </th>
@@ -90,8 +93,8 @@ export function DataTable<T>({
             <tr
               key={rowKey(row)}
               onClick={onRowClick ? () => onRowClick(row) : undefined}
-              className={`h-11 text-sm text-slate-800 transition-colors ${
-                onRowClick ? 'hover:bg-slate-50 cursor-pointer' : 'hover:bg-slate-50/60'
+              className={`h-11 text-sm text-[#0B2B48] transition-colors duration-150 ${
+                onRowClick ? 'hover:bg-[#F3F1ED]/70 cursor-pointer' : 'hover:bg-[#F4F6F8]/70'
               }`}
             >
               {columns.map((col) => (

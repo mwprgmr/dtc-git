@@ -4,8 +4,8 @@ import { Button } from './Button';
 
 export function LoadingSpinner({ label = 'Loading...' }: { label?: string }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-3 py-8 text-slate-500">
-      <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
+    <div className="flex flex-col items-center justify-center gap-3 py-8 text-[#756E62]">
+      <Loader2 className="w-5 h-5 animate-spin text-[#D92014]" />
       <span className="text-sm font-medium">{label}</span>
     </div>
   );

@@ -3,6 +3,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowRight, CheckCircle2, Eye, Lock, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { Button } from '../components/ui/Button';
+import { BrandLogo } from '../components/ui/BrandLogo';
 
 type AuthMode = 'signin' | 'signup' | 'reset';
 
@@ -90,83 +91,86 @@ export function LoginPage() {
 
   return (
     <div className="min-h-screen grid lg:grid-cols-2 bg-white">
-      {/* Left enterprise brand panel */}
-      <div className="hidden lg:flex flex-col justify-between bg-[#0B192C] text-white p-12">
-        <div>
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-blue-600 text-white font-semibold text-sm flex items-center justify-center">
-              DTC
-            </div>
-            <div>
-              <div className="text-base font-semibold tracking-tight">
-                DTC Calibration Management System
-              </div>
-              <div className="text-xs text-slate-400">
-                Dorar Tammam Contracting EST · Riyadh, Saudi Arabia
-              </div>
-            </div>
-          </div>
+      {/* Left enterprise brand panel using official DTC Navy + subtle geometric SVG accent */}
+      <div className="hidden lg:flex relative flex-col justify-between bg-[#0B2B48] text-white p-12 overflow-hidden">
+        {/* Subtle industrial chamfer geometry echoing DTC logo angles */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 600 800"
+          className="absolute inset-0 w-full h-full pointer-events-none opacity-[0.07]"
+          preserveAspectRatio="xMidYMid slice"
+        >
+          <polygon points="360,-40 640,-40 640,340 480,340" fill="#D92014" />
+          <polygon points="40,840 310,480 420,480 180,840" fill="#938B7D" />
+          <line x1="0" y1="540" x2="600" y2="120" stroke="#FFFFFF" strokeWidth="1.5" />
+          <line x1="120" y1="800" x2="600" y2="380" stroke="#D92014" strokeWidth="2" />
+        </svg>
 
-          <div className="mt-16 max-w-md">
-            <h1 className="text-3xl font-semibold tracking-tight leading-tight text-balance">
-              Centralized calibration operations and quality oversight.
+        <div className="relative z-10 animate-enter-up">
+          <BrandLogo onWhitePlate className="inline-flex h-16 px-4 py-2.5 shadow-lg" />
+
+          <div className="mt-14 max-w-md">
+            <div className="text-xs font-display font-bold tracking-[0.2em] text-[#D92014] mb-3">
+              CALIBRATION MANAGEMENT SYSTEM
+            </div>
+            <h1 className="font-display text-4xl font-extrabold tracking-tight leading-[1.08] text-balance">
+              Precision operations built for laboratory control.
             </h1>
-            <p className="mt-4 text-sm text-slate-300 leading-relaxed">
-              Manage instruments, work orders, reference standards, QA approvals, and customer
-              certificate records through a role-protected enterprise portal backed by Supabase
+            <p className="mt-5 text-sm text-slate-300 leading-relaxed">
+              Manage instruments, calibration schedules, work orders, reference standards, QA
+              approvals, and customer records through a role-protected platform backed by Supabase
               PostgreSQL.
             </p>
           </div>
         </div>
 
-        <div className="space-y-4 border-t border-white/10 pt-8 text-xs text-slate-300">
+        <div className="relative z-10 space-y-5 border-t border-white/15 pt-8 text-xs text-slate-300 animate-enter-up" style={{ animationDelay: '120ms' }}>
           <div className="flex items-start gap-3">
-            <ShieldCheck className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
+            <ShieldCheck className="w-4 h-4 text-[#E82C1E] shrink-0 mt-0.5" />
             <div>
-              <div className="font-medium text-white">Row-Level Security &amp; Role Access</div>
-              <p className="text-slate-400 mt-0.5 leading-relaxed">
-                Dedicated access scopes for Admin, Manager, Technician, QA, and Customer accounts
-                enforced in PostgreSQL.
+              <div className="font-display font-bold text-sm text-white tracking-wide">
+                Row-Level Security &amp; Role Access
+              </div>
+              <p className="text-slate-300/90 mt-0.5 leading-relaxed">
+                Dedicated scopes for Admin, Manager, Technician, QA, and Customer accounts enforced
+                directly in PostgreSQL.
               </p>
             </div>
           </div>
           <div className="flex items-start gap-3">
-            <Lock className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
+            <Lock className="w-4 h-4 text-[#E82C1E] shrink-0 mt-0.5" />
             <div>
-              <div className="font-medium text-white">Server-Verified Authentication</div>
-              <p className="text-slate-400 mt-0.5 leading-relaxed">
+              <div className="font-display font-bold text-sm text-white tracking-wide">
+                Server-Verified Authentication
+              </div>
+              <p className="text-slate-300/90 mt-0.5 leading-relaxed">
                 Protected routes and API endpoints verify active Supabase Auth sessions before
                 returning operational data.
               </p>
             </div>
           </div>
+          <div className="pt-2 text-[11px] font-display tracking-[0.14em] text-[#B8B0A2]">
+            DORAR TAMMAM CONTRACTING EST · RIYADH, SAUDI ARABIA
+          </div>
         </div>
       </div>
 
       {/* Right authentication panel */}
-      <div className="flex flex-col justify-center items-center px-6 py-12 sm:px-10 bg-slate-50 lg:bg-white">
-        <div className="w-full max-w-md">
-          {/* Mobile brand mark */}
-          <div className="lg:hidden flex items-center gap-3 mb-8">
-            <div className="w-9 h-9 rounded-lg bg-[#0B192C] text-white font-semibold text-xs flex items-center justify-center">
-              DTC
-            </div>
-            <div>
-              <div className="text-sm font-semibold text-slate-900">
-                DTC Calibration Management System
-              </div>
-              <div className="text-xs text-slate-500">Dorar Tammam Contracting EST</div>
-            </div>
+      <div className="flex flex-col justify-center items-center px-6 py-12 sm:px-10 bg-[#F4F6F8] lg:bg-white">
+        <div className="w-full max-w-md animate-enter-up">
+          {/* Mobile official logo */}
+          <div className="lg:hidden mb-8">
+            <BrandLogo className="inline-flex h-12 justify-start" />
           </div>
 
-          <h2 className="text-2xl font-semibold text-slate-900 tracking-tight">
+          <h2 className="font-display text-3xl font-extrabold text-[#0B2B48] tracking-tight">
             {mode === 'signin'
-              ? 'Sign in to your account'
+              ? 'Sign in to DTC CMS'
               : mode === 'signup'
                 ? 'Request portal access'
                 : 'Reset your password'}
           </h2>
-          <p className="text-sm text-slate-600 mt-1.5">
+          <p className="text-sm text-[#756E62] mt-1.5">
             {mode === 'signin'
               ? 'Enter your credentials to access the calibration workspace.'
               : mode === 'signup'
@@ -174,34 +178,67 @@ export function LoginPage() {
                 : 'Enter your registered email address to receive reset instructions.'}
           </p>
 
+          {/* Animated Auth Mode Tabs */}
+          {mode !== 'reset' && (
+            <div className="mt-6 grid grid-cols-2 p-1 bg-[#F4F6F8] rounded-lg border border-slate-200/80">
+              <button
+                type="button"
+                onClick={() => {
+                  setFormError(null);
+                  setSuccessMessage(null);
+                  setMode('signin');
+                }}
+                className={`py-1.5 text-xs font-display font-bold tracking-wide rounded-md transition-all duration-150 ${
+                  mode === 'signin'
+                    ? 'bg-white text-[#0B2B48] shadow-xs'
+                    : 'text-[#756E62] hover:text-[#0B2B48]'
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFormError(null);
+                  setSuccessMessage(null);
+                  setMode('signup');
+                }}
+                className={`py-1.5 text-xs font-display font-bold tracking-wide rounded-md transition-all duration-150 ${
+                  mode === 'signup'
+                    ? 'bg-white text-[#0B2B48] shadow-xs'
+                    : 'text-[#756E62] hover:text-[#0B2B48]'
+                }`}
+              >
+                Register
+              </button>
+            </div>
+          )}
+
           {!isConfigured && (
-            <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 space-y-2">
-              <div className="font-semibold flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
-                Supabase Credentials Not Configured
+            <div className="mt-5 rounded-xl border border-[#DFD9CF] bg-[#F3F1ED] p-4 text-xs text-[#0B2B48] space-y-2.5">
+              <div className="font-display font-bold text-sm flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-[#D92014] shrink-0" />
+                Client Review Preview Ready
               </div>
-              <p className="text-amber-800 leading-relaxed">
-                Set <code className="font-mono text-[11px]">VITE_SUPABASE_URL</code> and{' '}
-                <code className="font-mono text-[11px]">VITE_SUPABASE_ANON_KEY</code> to enable
-                authentication and live database access. You can inspect the empty application shell
-                and role-based navigation below.
+              <p className="text-[#756E62] leading-relaxed">
+                Supabase credentials are not connected yet. Open the interactive preview with
+                illustrative demo records to review the layout, typography, animations, and role
+                views.
               </p>
-              <div className="pt-1">
-                <Button variant="secondary" size="sm" onClick={handleEnterPreview}>
-                  <Eye className="w-3.5 h-3.5" />
-                  Inspect Application Shell
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </Button>
-              </div>
+              <Button variant="primary" size="sm" onClick={handleEnterPreview} className="w-full">
+                <Eye className="w-3.5 h-3.5" />
+                Open Client Review Demo
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Button>
             </div>
           )}
 
           {(authError || formError) && (
             <div
               role="alert"
-              className="mt-5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800 flex items-start gap-2"
+              className="mt-5 rounded-lg border border-red-200 bg-[#FEF2F1] px-3.5 py-2.5 text-xs text-[#B8180E] flex items-start gap-2 animate-scale-in"
             >
-              <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+              <AlertCircle className="w-4 h-4 text-[#D92014] shrink-0 mt-0.5" />
               <span>{formError || authError}</span>
             </div>
           )}
@@ -209,7 +246,7 @@ export function LoginPage() {
           {successMessage && (
             <div
               role="status"
-              className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800 flex items-start gap-2"
+              className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800 flex items-start gap-2 animate-scale-in"
             >
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
               <span>{successMessage}</span>
@@ -218,8 +255,8 @@ export function LoginPage() {
 
           <form onSubmit={handleSubmit} className="mt-6 space-y-4">
             {mode === 'signup' && (
-              <div>
-                <label htmlFor="full-name" className="block text-xs font-medium text-slate-700 mb-1.5">
+              <div className="animate-enter-fade">
+                <label htmlFor="full-name" className="block text-xs font-semibold text-[#0B2B48] mb-1.5">
                   Full name
                 </label>
                 <input
@@ -230,13 +267,13 @@ export function LoginPage() {
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="Enter your full name"
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 bg-white text-[#0B2B48] placeholder:text-slate-400 focus:border-[#0B2B48] focus:outline-none focus:ring-2 focus:ring-[#D92014]/20 transition-colors"
                 />
               </div>
             )}
 
             <div>
-              <label htmlFor="email" className="block text-xs font-medium text-slate-700 mb-1.5">
+              <label htmlFor="email" className="block text-xs font-semibold text-[#0B2B48] mb-1.5">
                 Work email
               </label>
               <input
@@ -247,14 +284,14 @@ export function LoginPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="name@company.com"
-                className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 bg-white text-[#0B2B48] placeholder:text-slate-400 focus:border-[#0B2B48] focus:outline-none focus:ring-2 focus:ring-[#D92014]/20 transition-colors"
               />
             </div>
 
             {mode !== 'reset' && (
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label htmlFor="password" className="block text-xs font-medium text-slate-700">
+                  <label htmlFor="password" className="block text-xs font-semibold text-[#0B2B48]">
                     Password
                   </label>
                   {mode === 'signin' && (
@@ -265,7 +302,7 @@ export function LoginPage() {
                         setSuccessMessage(null);
                         setMode('reset');
                       }}
-                      className="text-xs font-medium text-blue-700 hover:text-blue-800"
+                      className="text-xs font-semibold text-[#D92014] hover:text-[#B8180E] transition-colors"
                     >
                       Forgot password?
                     </button>
@@ -280,14 +317,15 @@ export function LoginPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Minimum 8 characters"
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 bg-white text-[#0B2B48] placeholder:text-slate-400 focus:border-[#0B2B48] focus:outline-none focus:ring-2 focus:ring-[#D92014]/20 transition-colors"
                 />
               </div>
             )}
 
             <Button
               type="submit"
-              className="w-full mt-2"
+              variant="navy"
+              className="w-full mt-2 py-2.5"
               disabled={submitting || !isConfigured}
             >
               {submitting
@@ -300,23 +338,8 @@ export function LoginPage() {
             </Button>
           </form>
 
-          <div className="mt-6 text-center text-xs text-slate-600">
-            {mode === 'signin' ? (
-              <>
-                Need an account?{' '}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFormError(null);
-                    setSuccessMessage(null);
-                    setMode('signup');
-                  }}
-                  className="font-medium text-blue-700 hover:text-blue-800"
-                >
-                  Register here
-                </button>
-              </>
-            ) : (
+          {mode === 'reset' && (
+            <div className="mt-5 text-center">
               <button
                 type="button"
                 onClick={() => {
@@ -324,12 +347,12 @@ export function LoginPage() {
                   setSuccessMessage(null);
                   setMode('signin');
                 }}
-                className="font-medium text-blue-700 hover:text-blue-800"
+                className="text-xs font-semibold text-[#0B2B48] hover:text-[#D92014] transition-colors"
               >
-                Back to sign in
+                ← Back to sign in
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

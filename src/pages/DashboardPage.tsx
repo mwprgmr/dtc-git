@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -12,6 +12,8 @@ import {
   Database,
   Gauge,
   RefreshCw,
+  Search,
+  X,
 } from 'lucide-react';
 import {
   Bar,
@@ -31,19 +33,34 @@ import type {
   RecentWorkOrder,
   WorkOrderStatus,
 } from '../types/database';
+import {
+  DEMO_ACTIVITY_12M,
+  DEMO_ACTIVITY_6M,
+  DEMO_DASHBOARD_SUMMARY,
+  DEMO_NOTIFICATIONS,
+  DEMO_RECENT_WORK_ORDERS,
+} from '../data/demoData';
 import { StatCard } from '../components/ui/StatCard';
 import { DataTable, type TableColumn } from '../components/ui/DataTable';
 import { EmptyState, ErrorState } from '../components/ui/StateViews';
 import { Button } from '../components/ui/Button';
 
 const WORK_ORDER_STATUS_LABELS: Record<WorkOrderStatus, { label: string; className: string }> = {
-  draft: { label: 'Draft', className: 'text-slate-600' },
-  scheduled: { label: 'Scheduled', className: 'text-blue-700' },
-  in_progress: { label: 'In Progress', className: 'text-blue-800 font-medium' },
-  pending_qa: { label: 'Pending QA', className: 'text-amber-700 font-medium' },
-  completed: { label: 'Completed', className: 'text-emerald-700 font-medium' },
+  draft: { label: 'Draft', className: 'text-[#756E62]' },
+  scheduled: { label: 'Scheduled', className: 'text-[#0B2B48] font-medium' },
+  in_progress: { label: 'In Progress', className: 'text-[#113A5F] font-semibold' },
+  pending_qa: { label: 'Pending QA', className: 'text-amber-700 font-semibold' },
+  completed: { label: 'Completed', className: 'text-emerald-700 font-semibold' },
   cancelled: { label: 'Cancelled', className: 'text-slate-400' },
 };
+
+const FILTER_OPTIONS: Array<{ value: 'all' | WorkOrderStatus; label: string }> = [
+  { value: 'all', label: 'All' },
+  { value: 'pending_qa', label: 'Pending QA' },
+  { value: 'in_progress', label: 'In Progress' },
+  { value: 'scheduled', label: 'Scheduled' },
+  { value: 'completed', label: 'Completed' },
+];
 
 function formatDate(dateStr: string | null | undefined): string {
   if (!dateStr) return '—';
@@ -58,18 +75,40 @@ function formatDate(dateStr: string | null | undefined): string {
 
 export function DashboardPage() {
   const { accessToken, isConfigured, isLayoutPreview, profile, effectiveRole } = useAuth();
+  const isDemoMode = !isConfigured && isLayoutPreview;
 
   const [monthsWindow, setMonthsWindow] = useState<6 | 12>(6);
-  const [summary, setSummary] = useState<DashboardSummary | null>(null);
-  const [activity, setActivity] = useState<ActivityDataPoint[]>([]);
-  const [recentWorkOrders, setRecentWorkOrders] = useState<RecentWorkOrder[]>([]);
-  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [statusFilter, setStatusFilter] = useState<'all' | WorkOrderStatus>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedOrder, setSelectedOrder] = useState<RecentWorkOrder | null>(null);
+
+  const [summary, setSummary] = useState<DashboardSummary | null>(
+    isDemoMode ? DEMO_DASHBOARD_SUMMARY : null
+  );
+  const [activity, setActivity] = useState<ActivityDataPoint[]>(
+    isDemoMode ? DEMO_ACTIVITY_6M : []
+  );
+  const [recentWorkOrders, setRecentWorkOrders] = useState<RecentWorkOrder[]>(
+    isDemoMode ? DEMO_RECENT_WORK_ORDERS : []
+  );
+  const [notifications, setNotifications] = useState<AppNotification[]>(
+    isDemoMode ? DEMO_NOTIFICATIONS : []
+  );
 
   const [loading, setLoading] = useState<boolean>(isConfigured);
   const [error, setError] = useState<string | null>(null);
   const [markingId, setMarkingId] = useState<string | null>(null);
 
   const loadDashboard = useCallback(async () => {
+    if (isDemoMode) {
+      setLoading(false);
+      setError(null);
+      setSummary(DEMO_DASHBOARD_SUMMARY);
+      setActivity(monthsWindow === 12 ? DEMO_ACTIVITY_12M : DEMO_ACTIVITY_6M);
+      setRecentWorkOrders(DEMO_RECENT_WORK_ORDERS);
+      return;
+    }
+
     if (!isConfigured || !accessToken) {
       setLoading(false);
       setSummary(null);
@@ -111,13 +150,19 @@ export function DashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, [accessToken, isConfigured, monthsWindow]);
+  }, [accessToken, isConfigured, isDemoMode, monthsWindow]);
 
   useEffect(() => {
     void loadDashboard();
   }, [loadDashboard]);
 
   const handleMarkNotificationRead = async (id: string) => {
+    if (isDemoMode) {
+      setNotifications((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, is_read: true } : item))
+      );
+      return;
+    }
     if (!accessToken) return;
     setMarkingId(id);
     try {
@@ -135,12 +180,27 @@ export function DashboardPage() {
     }
   };
 
+  const filteredWorkOrders = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return recentWorkOrders.filter((row) => {
+      const matchesStatus = statusFilter === 'all' || row.status === statusFilter;
+      if (!matchesStatus) return false;
+      if (!q) return true;
+      return (
+        (row.reference_code || '').toLowerCase().includes(q) ||
+        (row.instrument?.name || '').toLowerCase().includes(q) ||
+        (row.instrument?.asset_tag || '').toLowerCase().includes(q) ||
+        (row.customer?.name || '').toLowerCase().includes(q)
+      );
+    });
+  }, [recentWorkOrders, searchQuery, statusFilter]);
+
   const columns: TableColumn<RecentWorkOrder>[] = [
     {
       key: 'reference',
       header: 'Reference',
       render: (row) => (
-        <span className="font-mono text-xs font-medium text-slate-900 tabular-nums">
+        <span className="font-mono text-xs font-semibold text-[#0B2B48] tabular-nums">
           {row.reference_code || row.id.slice(0, 8)}
         </span>
       ),
@@ -150,11 +210,11 @@ export function DashboardPage() {
       header: 'Instrument',
       render: (row) => (
         <div className="min-w-0">
-          <div className="text-xs font-medium text-slate-900 truncate max-w-[200px]">
+          <div className="text-xs font-semibold text-[#0B2B48] truncate max-w-[200px]">
             {row.instrument?.name || '—'}
           </div>
           {row.instrument?.asset_tag && (
-            <div className="text-[11px] text-slate-500 font-mono tabular-nums">
+            <div className="text-[11px] text-[#756E62] font-mono tabular-nums">
               {row.instrument.asset_tag}
             </div>
           )}
@@ -172,7 +232,7 @@ export function DashboardPage() {
       key: 'technician',
       header: 'Assigned To',
       render: (row) => (
-        <span className="text-xs text-slate-600">
+        <span className="text-xs text-[#756E62]">
           {row.assigned_technician?.full_name || 'Unassigned'}
         </span>
       ),
@@ -182,7 +242,7 @@ export function DashboardPage() {
       header: 'Due Date',
       align: 'right',
       render: (row) => (
-        <span className="text-xs text-slate-600 font-mono tabular-nums">
+        <span className="text-xs text-[#756E62] font-mono tabular-nums">
           {formatDate(row.due_date || row.scheduled_date)}
         </span>
       ),
@@ -199,18 +259,22 @@ export function DashboardPage() {
   ];
 
   const hasActivityValues = activity.some((point) => point.scheduled > 0 || point.completed > 0);
+  const showData = isConfigured || isDemoMode;
   const greetingName = profile?.full_name?.trim().split(' ')[0];
 
   return (
     <div className="space-y-6">
-      {/* Page header row */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      {/* Page header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 animate-enter-up">
         <div>
-          <h1 className="text-xl font-semibold text-slate-900 tracking-tight">
-            {greetingName ? `Welcome back, ${greetingName}` : 'Laboratory Dashboard'}
+          <div className="text-xs font-display font-bold tracking-[0.16em] text-[#938B7D] mb-1">
+            DORAR TAMMAM CONTRACTING EST · RIYADH
+          </div>
+          <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#0B2B48] tracking-tight">
+            {greetingName ? `Welcome back, ${greetingName}` : 'Laboratory Operations Dashboard'}
           </h1>
-          <p className="text-sm text-slate-600 mt-1">
-            Dorar Tammam Contracting EST · Calibration operations overview
+          <p className="text-sm text-[#756E62] mt-1">
+            Calibration workload, equipment due dates, and quality approvals
             {effectiveRole ? ` · ${effectiveRole} view` : ''}
           </p>
         </div>
@@ -220,7 +284,7 @@ export function DashboardPage() {
             variant="secondary"
             size="sm"
             onClick={() => void loadDashboard()}
-            disabled={!isConfigured || loading}
+            disabled={loading}
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             Refresh
@@ -236,24 +300,26 @@ export function DashboardPage() {
         </div>
       </div>
 
-      {/* Honest setup notice when viewing shell before Supabase configuration */}
-      {isLayoutPreview && !isConfigured && (
-        <div className="rounded-xl border border-blue-200 bg-blue-50/70 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="text-xs text-blue-950 leading-relaxed">
-            <span className="font-semibold">Foundation Preview Mode:</span> No Supabase database is
-            connected yet. All KPI counts, charts, work orders, and notifications remain empty until
-            your environment variables and PostgreSQL migrations are applied.
+      {/* Quiet disclosure banner in Client Review Demo Mode */}
+      {isDemoMode && (
+        <div className="animate-enter-up rounded-xl border border-[#DFD9CF] bg-[#F3F1ED] px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs text-[#0B2B48] leading-relaxed">
+            <span className="font-display font-bold tracking-wide text-[#D92014] mr-1.5">
+              CLIENT REVIEW DEMO
+            </span>
+            Showing illustrative sample records while Supabase is unconnected. Once environment
+            variables are configured, this view switches exclusively to live PostgreSQL data.
           </div>
           <Link
             to="/settings"
-            className="text-xs font-semibold text-blue-700 hover:text-blue-800 whitespace-nowrap shrink-0"
+            className="text-xs font-display font-bold text-[#0B2B48] hover:text-[#D92014] whitespace-nowrap shrink-0 transition-colors"
           >
-            View Setup Guide →
+            Setup Guide →
           </Link>
         </div>
       )}
 
-      {/* Global API error banner when Supabase query fails */}
+      {/* Global error state */}
       {error && (
         <div className="bg-white border border-red-200 rounded-xl">
           <ErrorState
@@ -264,76 +330,91 @@ export function DashboardPage() {
         </div>
       )}
 
-      {/* 6 KPI Summary Cards */}
-      <section aria-label="Key laboratory metrics" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+      {/* 6 Staggered Animated KPI Cards */}
+      <section
+        aria-label="Key laboratory metrics"
+        className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4"
+      >
         <StatCard
           label="Total Instruments"
-          value={isConfigured ? (summary?.total_instruments ?? 0) : null}
+          value={showData ? (summary?.total_instruments ?? 0) : null}
           caption="Active registered equipment"
           icon={Gauge}
           isLoading={loading}
+          delayMs={0}
         />
         <StatCard
           label="Active Work Orders"
-          value={isConfigured ? (summary?.active_work_orders ?? 0) : null}
+          value={showData ? (summary?.active_work_orders ?? 0) : null}
           caption="Draft, scheduled, in progress, or QA"
           icon={ClipboardList}
           isLoading={loading}
+          delayMs={45}
         />
         <StatCard
           label="Completed Calibrations"
-          value={isConfigured ? (summary?.completed_calibrations ?? 0) : null}
+          value={showData ? (summary?.completed_calibrations ?? 0) : null}
           caption="Work orders marked completed"
           icon={CheckCircle2}
           tone="success"
           isLoading={loading}
+          delayMs={90}
         />
         <StatCard
           label="Upcoming Due Dates"
-          value={isConfigured ? (summary?.upcoming_due ?? 0) : null}
+          value={showData ? (summary?.upcoming_due ?? 0) : null}
           caption="Instruments due within 30 days"
           icon={CalendarClock}
           tone="warning"
           isLoading={loading}
+          delayMs={135}
         />
         <StatCard
           label="Overdue Instruments"
-          value={isConfigured ? (summary?.overdue_instruments ?? 0) : null}
+          value={showData ? (summary?.overdue_instruments ?? 0) : null}
           caption="Past recorded next due date"
           icon={AlertTriangle}
           tone="danger"
           isLoading={loading}
+          delayMs={180}
         />
         <StatCard
           label="Pending QA Approvals"
-          value={isConfigured ? (summary?.pending_qa_approvals ?? 0) : null}
+          value={showData ? (summary?.pending_qa_approvals ?? 0) : null}
           caption="Awaiting quality review"
           icon={ClipboardCheck}
           tone="warning"
           isLoading={loading}
+          delayMs={225}
         />
       </section>
 
-      {/* Activity Chart + Recent Notifications split */}
+      {/* Activity Chart + Recent Notifications */}
       <section className="grid grid-cols-1 xl:grid-cols-3 gap-6 items-stretch">
-        {/* Calibration Activity Chart */}
-        <div className="xl:col-span-2 bg-white border border-slate-200 rounded-xl p-5 flex flex-col">
+        <div
+          className="xl:col-span-2 bg-white border border-slate-200 rounded-xl p-5 flex flex-col animate-enter-up"
+          style={{ animationDelay: '180ms' }}
+        >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">Calibration Activity</h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Monthly work orders created versus completed in Supabase
+              <h2 className="font-display text-base font-bold text-[#0B2B48] tracking-tight">
+                Calibration Activity
+              </h2>
+              <p className="text-xs text-[#756E62] mt-0.5">
+                {isDemoMode
+                  ? 'Illustrative monthly work orders created versus completed'
+                  : 'Monthly work orders created versus completed in Supabase'}
               </p>
             </div>
 
-            <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg self-start sm:self-auto">
+            <div className="inline-flex items-center p-1 bg-[#F4F6F8] border border-slate-200/80 rounded-lg self-start sm:self-auto">
               <button
                 type="button"
                 onClick={() => setMonthsWindow(6)}
-                className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                className={`px-3 py-1 text-xs font-display font-bold tracking-wide rounded-md transition-all duration-150 whitespace-nowrap ${
                   monthsWindow === 6
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#0B2B48] text-white shadow-xs'
+                    : 'text-[#756E62] hover:text-[#0B2B48]'
                 }`}
               >
                 6 Months
@@ -341,10 +422,10 @@ export function DashboardPage() {
               <button
                 type="button"
                 onClick={() => setMonthsWindow(12)}
-                className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                className={`px-3 py-1 text-xs font-display font-bold tracking-wide rounded-md transition-all duration-150 whitespace-nowrap ${
                   monthsWindow === 12
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#0B2B48] text-white shadow-xs'
+                    : 'text-[#756E62] hover:text-[#0B2B48]'
                 }`}
               >
                 12 Months
@@ -352,10 +433,10 @@ export function DashboardPage() {
             </div>
           </div>
 
-          <div className="flex-1 min-h-[260px] flex flex-col justify-center">
+          <div className="flex-1 min-h-[270px] flex flex-col justify-center">
             {loading ? (
-              <div className="h-[260px] rounded-lg bg-slate-100 animate-pulse" />
-            ) : !isConfigured ? (
+              <div className="h-[270px] rounded-lg bg-slate-100 animate-pulse" />
+            ) : !showData ? (
               <EmptyState
                 icon={<BarChart3 className="w-5 h-5" />}
                 title="Activity chart awaiting database connection"
@@ -368,62 +449,83 @@ export function DashboardPage() {
                 description={`No work orders were created or completed over the last ${monthsWindow} months.`}
               />
             ) : (
-              <ResponsiveContainer width="100%" height={260}>
+              <ResponsiveContainer width="100%" height={270}>
                 <BarChart data={activity} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" vertical={false} />
                   <XAxis
                     dataKey="month"
-                    tick={{ fontSize: 11, fill: '#64748B' }}
-                    axisLine={{ stroke: '#E2E8F0' }}
+                    tick={{ fontSize: 11, fill: '#756E62', fontWeight: 500 }}
+                    axisLine={{ stroke: '#E5E7EB' }}
                     tickLine={false}
                   />
                   <YAxis
                     allowDecimals={false}
-                    tick={{ fontSize: 11, fill: '#64748B' }}
+                    tick={{ fontSize: 11, fill: '#756E62' }}
                     axisLine={false}
                     tickLine={false}
                   />
                   <Tooltip
+                    cursor={{ fill: 'rgba(11, 43, 72, 0.04)' }}
                     contentStyle={{
                       backgroundColor: '#FFFFFF',
-                      borderColor: '#E2E8F0',
-                      borderRadius: '8px',
+                      borderColor: '#DFD9CF',
+                      borderRadius: '10px',
                       fontSize: '12px',
+                      boxShadow: '0 8px 24px -8px rgba(11, 43, 72, 0.15)',
                     }}
                   />
                   <Bar
                     dataKey="scheduled"
                     name="Created / Scheduled"
-                    fill="#94A3B8"
+                    fill="#0B2B48"
                     radius={[4, 4, 0, 0]}
-                    maxBarSize={28}
+                    maxBarSize={26}
+                    animationDuration={500}
                   />
                   <Bar
                     dataKey="completed"
                     name="Completed"
-                    fill="#1D4ED8"
+                    fill="#D92014"
                     radius={[4, 4, 0, 0]}
-                    maxBarSize={28}
+                    maxBarSize={26}
+                    animationDuration={650}
                   />
                 </BarChart>
               </ResponsiveContainer>
             )}
           </div>
+          {showData && hasActivityValues && (
+            <div className="mt-3 pt-3 border-t border-slate-100 flex items-center gap-5 text-xs text-[#756E62]">
+              <span className="inline-flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#0B2B48]" aria-hidden="true" />
+                Created / Scheduled
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#D92014]" aria-hidden="true" />
+                Completed
+              </span>
+            </div>
+          )}
         </div>
 
-        {/* Recent Notifications */}
-        <div className="bg-white border border-slate-200 rounded-xl flex flex-col">
+        {/* Notifications Panel */}
+        <div
+          className="bg-white border border-slate-200 rounded-xl flex flex-col animate-enter-up"
+          style={{ animationDelay: '220ms' }}
+        >
           <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">Recent Notifications</h2>
-              <p className="text-xs text-slate-500 mt-0.5">Account-scoped alerts</p>
+              <h2 className="font-display text-base font-bold text-[#0B2B48] tracking-tight">
+                Recent Notifications
+              </h2>
+              <p className="text-xs text-[#756E62] mt-0.5">Account-scoped alerts</p>
             </div>
-            <span className="text-xs text-slate-500 tabular-nums">
-              {isConfigured ? notifications.filter((n) => !n.is_read).length : '—'} unread
+            <span className="text-xs font-mono font-semibold text-[#D92014] tabular-nums">
+              {showData ? notifications.filter((n) => !n.is_read).length : '—'} unread
             </span>
           </div>
 
-          <div className="flex-1 overflow-y-auto scrollbar-subtle max-h-[320px]">
+          <div className="flex-1 overflow-y-auto scrollbar-subtle max-h-[340px]">
             {loading ? (
               <div className="p-5 space-y-3">
                 {[1, 2, 3].map((i) => (
@@ -433,7 +535,7 @@ export function DashboardPage() {
                   </div>
                 ))}
               </div>
-            ) : !isConfigured ? (
+            ) : !showData ? (
               <EmptyState
                 icon={<Bell className="w-5 h-5" />}
                 title="Notifications unavailable"
@@ -450,13 +552,15 @@ export function DashboardPage() {
                 {notifications.map((item) => (
                   <li
                     key={item.id}
-                    className={`px-5 py-3.5 text-xs ${item.is_read ? 'bg-white' : 'bg-blue-50/40'}`}
+                    className={`px-5 py-3.5 text-xs transition-colors ${
+                      item.is_read ? 'bg-white' : 'bg-[#FEF2F1]/55'
+                    }`}
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="font-medium text-slate-900">{item.title}</div>
+                        <div className="font-semibold text-[#0B2B48]">{item.title}</div>
                         <p className="text-slate-600 mt-0.5 leading-relaxed">{item.message}</p>
-                        <div className="text-[11px] text-slate-400 mt-1 tabular-nums">
+                        <div className="text-[11px] text-[#938B7D] mt-1 font-mono tabular-nums">
                           {formatDate(item.created_at)} · {item.category}
                         </div>
                       </div>
@@ -467,7 +571,7 @@ export function DashboardPage() {
                           disabled={markingId === item.id}
                           title="Mark as read"
                           aria-label="Mark notification as read"
-                          className="p-1 rounded text-blue-700 hover:bg-blue-100 shrink-0 disabled:opacity-50"
+                          className="p-1.5 rounded-md text-[#D92014] hover:bg-[#D92014] hover:text-white shrink-0 transition-colors disabled:opacity-50"
                         >
                           <Check className="w-3.5 h-3.5" />
                         </button>
@@ -481,47 +585,167 @@ export function DashboardPage() {
         </div>
       </section>
 
-      {/* Recent Work Orders Table */}
-      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+      {/* Interactive Recent Work Orders Table */}
+      <section
+        className="bg-white border border-slate-200 rounded-xl overflow-hidden animate-enter-up"
+        style={{ animationDelay: '260ms' }}
+      >
+        <div className="px-5 py-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">Recent Work Orders</h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Latest records scoped by your account role and Row Level Security
+            <h2 className="font-display text-base font-bold text-[#0B2B48] tracking-tight">
+              Recent Work Orders
+            </h2>
+            <p className="text-xs text-[#756E62] mt-0.5">
+              Click any row to inspect details · Filter by lifecycle status or search by reference
             </p>
           </div>
-          <Link
-            to="/work-orders"
-            className="text-xs font-medium text-blue-700 hover:text-blue-800 whitespace-nowrap shrink-0"
-          >
-            View all work orders →
-          </Link>
+
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-[#938B7D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search orders..."
+                className="pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-[#F4F6F8] text-[#0B2B48] placeholder:text-slate-400 focus:bg-white focus:border-[#0B2B48] focus:outline-none w-full sm:w-48 transition-colors"
+              />
+            </div>
+
+            <div className="inline-flex items-center p-0.5 bg-[#F4F6F8] border border-slate-200/80 rounded-lg overflow-x-auto">
+              {FILTER_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setStatusFilter(opt.value)}
+                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-md whitespace-nowrap transition-all duration-150 ${
+                    statusFilter === opt.value
+                      ? 'bg-white text-[#0B2B48] shadow-xs'
+                      : 'text-[#756E62] hover:text-[#0B2B48]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
         <DataTable<RecentWorkOrder>
           columns={columns}
-          data={recentWorkOrders}
+          data={filteredWorkOrders}
           rowKey={(row) => row.id}
           isLoading={loading}
           error={isConfigured ? error : null}
           onRetry={() => void loadDashboard()}
-          emptyTitle={isConfigured ? 'No work orders recorded yet' : 'Database connection required'}
-          emptyDescription={
-            isConfigured
-              ? 'Work orders created in Supabase will appear in this table automatically.'
-              : 'Configure Supabase environment variables and run the initial database migration to load work orders.'
+          onRowClick={(row) => setSelectedOrder(row)}
+          emptyTitle={
+            recentWorkOrders.length > 0
+              ? 'No matching work orders'
+              : showData
+                ? 'No work orders recorded yet'
+                : 'Database connection required'
           }
-          emptyAction={
-            !isConfigured ? (
-              <Link to="/settings">
-                <Button variant="secondary" size="sm">
-                  Open Setup Instructions
-                </Button>
-              </Link>
-            ) : undefined
+          emptyDescription={
+            recentWorkOrders.length > 0
+              ? 'Try clearing your search query or switching the status filter.'
+              : 'Work orders recorded in Supabase will appear here automatically.'
           }
         />
       </section>
+
+      {/* Interactive Work Order Slide-Over Detail Drawer */}
+      {selectedOrder && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Work order details"
+        >
+          <div
+            className="fixed inset-0 bg-[#061829]/45 backdrop-blur-[1px] animate-enter-fade"
+            onClick={() => setSelectedOrder(null)}
+            aria-hidden="true"
+          />
+          <div className="relative z-10 w-full max-w-md bg-white h-full shadow-2xl border-l border-slate-200 p-6 flex flex-col animate-slide-right">
+            <div className="flex items-start justify-between gap-4 pb-5 border-b border-slate-200">
+              <div>
+                <div className="text-[11px] font-mono font-semibold text-[#D92014] tabular-nums">
+                  {selectedOrder.reference_code || selectedOrder.id.slice(0, 8)}
+                </div>
+                <h3 className="font-display text-xl font-extrabold text-[#0B2B48] mt-1">
+                  {selectedOrder.instrument?.name || 'Work Order'}
+                </h3>
+                <p className="text-xs text-[#756E62] mt-0.5">{selectedOrder.customer?.name}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedOrder(null)}
+                aria-label="Close detail drawer"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-[#0B2B48] hover:bg-slate-100 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <dl className="py-5 space-y-4 text-sm flex-1 overflow-y-auto">
+              <div className="flex justify-between items-center py-2 border-b border-slate-100">
+                <dt className="text-xs font-semibold text-[#756E62]">Asset Tag</dt>
+                <dd className="font-mono text-xs font-semibold text-[#0B2B48]">
+                  {selectedOrder.instrument?.asset_tag || '—'}
+                </dd>
+              </div>
+              <div className="flex justify-between items-center py-2 border-b border-slate-100">
+                <dt className="text-xs font-semibold text-[#756E62]">Lifecycle Status</dt>
+                <dd className={`text-xs ${WORK_ORDER_STATUS_LABELS[selectedOrder.status].className}`}>
+                  {WORK_ORDER_STATUS_LABELS[selectedOrder.status].label}
+                </dd>
+              </div>
+              <div className="flex justify-between items-center py-2 border-b border-slate-100">
+                <dt className="text-xs font-semibold text-[#756E62]">Priority</dt>
+                <dd className="text-xs font-semibold text-[#0B2B48] capitalize">
+                  {selectedOrder.priority}
+                </dd>
+              </div>
+              <div className="flex justify-between items-center py-2 border-b border-slate-100">
+                <dt className="text-xs font-semibold text-[#756E62]">Assigned Technician</dt>
+                <dd className="text-xs text-[#0B2B48]">
+                  {selectedOrder.assigned_technician?.full_name || 'Unassigned'}
+                </dd>
+              </div>
+              <div className="flex justify-between items-center py-2 border-b border-slate-100">
+                <dt className="text-xs font-semibold text-[#756E62]">Scheduled Date</dt>
+                <dd className="font-mono text-xs text-[#0B2B48] tabular-nums">
+                  {formatDate(selectedOrder.scheduled_date)}
+                </dd>
+              </div>
+              <div className="flex justify-between items-center py-2 border-b border-slate-100">
+                <dt className="text-xs font-semibold text-[#756E62]">Due Date</dt>
+                <dd className="font-mono text-xs text-[#0B2B48] tabular-nums">
+                  {formatDate(selectedOrder.due_date)}
+                </dd>
+              </div>
+              {isDemoMode && (
+                <p className="text-xs text-[#756E62] bg-[#F3F1ED] border border-[#DFD9CF] rounded-lg p-3 leading-relaxed">
+                  Illustrative demo record for client review. Calibration test execution, formulas,
+                  and document generation are deferred to subsequent modules.
+                </p>
+              )}
+            </dl>
+
+            <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
+              <Button variant="secondary" size="sm" onClick={() => setSelectedOrder(null)}>
+                Close
+              </Button>
+              <Link to="/work-orders" onClick={() => setSelectedOrder(null)}>
+                <Button variant="navy" size="sm">
+                  Open Work Orders
+                </Button>
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

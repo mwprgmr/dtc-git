@@ -45,12 +45,12 @@ export function RoleRoute({
 
   if (!hasRoleAccess(effectiveRole, allowedRoles)) {
     return (
-      <div className="bg-white border border-slate-200 rounded-xl p-10 max-w-xl mx-auto mt-10 text-center">
-        <div className="mx-auto w-11 h-11 rounded-lg bg-red-50 text-red-700 flex items-center justify-center mb-4">
+      <div className="bg-white border border-slate-200 rounded-xl p-10 max-w-xl mx-auto mt-10 text-center animate-enter-up">
+        <div className="mx-auto w-11 h-11 rounded-lg bg-[#FEF2F1] text-[#D92014] flex items-center justify-center mb-4">
           <ShieldAlert className="w-5 h-5" />
         </div>
-        <h2 className="text-lg font-semibold text-slate-900">Access Restricted</h2>
-        <p className="text-sm text-slate-600 mt-2 leading-relaxed">
+        <h2 className="font-display text-xl font-extrabold text-[#0B2B48]">Access Restricted</h2>
+        <p className="text-sm text-[#756E62] mt-2 leading-relaxed">
           Your current role ({effectiveRole ?? 'Unassigned'}) does not have permission to view this
           module. Permitted roles: {allowedRoles.join(', ')}.
         </p>
