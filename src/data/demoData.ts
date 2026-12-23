@@ -450,3 +450,50 @@ export const DEMO_USERS: DemoUserRecord[] = [
     status: 'Active',
   },
 ];
+
+export interface DemoRoleAccount {
+  role: UserRole;
+  fullName: string;
+  email: string;
+  department: string;
+  summary: string;
+}
+
+export const DEMO_ROLE_ACCOUNTS: Record<UserRole, DemoRoleAccount> = {
+  Admin: {
+    role: 'Admin',
+    fullName: 'Abdullah Al-Mansoor',
+    email: 'admin@dtc-demo.example',
+    department: 'Laboratory Management',
+    summary: 'All modules, user roles & settings',
+  },
+  Manager: {
+    role: 'Manager',
+    fullName: 'Reem Al-Sudairi',
+    email: 'manager@dtc-demo.example',
+    department: 'Operations',
+    summary: 'Customers, jobs, reports & settings',
+  },
+  Technician: {
+    role: 'Technician',
+    fullName: 'Faisal Al-Qahtani',
+    email: 'tech1@dtc-demo.example',
+    department: 'Pressure & Temperature',
+    summary: 'Work orders, schedule & testing',
+  },
+  QA: {
+    role: 'QA',
+    fullName: 'Layla Al-Rashid',
+    email: 'qa@dtc-demo.example',
+    department: 'Quality Assurance',
+    summary: 'QA reviews, certificates & audit logs',
+  },
+  Customer: {
+    role: 'Customer',
+    fullName: 'Nasser Al-Shehri',
+    email: 'ops@yamamah-demo.example',
+    department: 'Al-Yamamah Industrial Co.',
+    summary: 'Own instruments, jobs & certificates',
+  },
+};
+

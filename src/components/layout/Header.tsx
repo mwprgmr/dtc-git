@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Bell, ChevronDown, LogOut, Menu, Search, User as UserIcon } from 'lucide-react';
 import { NAVIGATION_ITEMS, ALL_ROLES } from '../../config/navigation';
 import { useAuth } from '../../context/AuthContext';
+import { DEMO_ROLE_ACCOUNTS } from '../../data/demoData';
 import type { UserRole } from '../../types/database';
 
 interface HeaderProps {
@@ -41,7 +42,10 @@ export function Header({ onOpenMobileMenu, onOpenQuickJump }: HeaderProps) {
       item.path === '/' ? location.pathname === '/' : location.pathname.startsWith(item.path)
     ) ?? NAVIGATION_ITEMS[0];
 
-  const displayName = profile?.full_name?.trim() || profile?.email || 'Layout Preview';
+  const demoAccount = isLayoutPreview ? DEMO_ROLE_ACCOUNTS[previewRole] : null;
+  const displayName =
+    profile?.full_name?.trim() || profile?.email || demoAccount?.fullName || 'Layout Preview';
+  const displayEmail = profile?.email || demoAccount?.email || 'No active Supabase session';
 
   const handleSignOut = async () => {
     setMenuOpen(false);
@@ -172,7 +176,7 @@ export function Header({ onOpenMobileMenu, onOpenQuickJump }: HeaderProps) {
                   {displayName}
                 </div>
                 <div className="text-[11px] text-slate-500 truncate mt-0.5">
-                  {profile?.email || 'No active Supabase session'}
+                  {displayEmail}
                 </div>
                 <div className="text-[11px] text-[#D92014] font-semibold mt-1">
                   Role: {effectiveRole ?? 'Unassigned'}

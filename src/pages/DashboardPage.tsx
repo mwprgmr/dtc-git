@@ -39,6 +39,7 @@ import {
   DEMO_DASHBOARD_SUMMARY,
   DEMO_NOTIFICATIONS,
   DEMO_RECENT_WORK_ORDERS,
+  DEMO_ROLE_ACCOUNTS,
 } from '../data/demoData';
 import { StatCard } from '../components/ui/StatCard';
 import { DataTable, type TableColumn } from '../components/ui/DataTable';
@@ -260,7 +261,9 @@ export function DashboardPage() {
 
   const hasActivityValues = activity.some((point) => point.scheduled > 0 || point.completed > 0);
   const showData = isConfigured || isDemoMode;
-  const greetingName = profile?.full_name?.trim().split(' ')[0];
+  const demoAccount = isDemoMode && effectiveRole ? DEMO_ROLE_ACCOUNTS[effectiveRole] : null;
+  const greetingName =
+    profile?.full_name?.trim().split(' ')[0] || demoAccount?.fullName.split(' ')[0];
 
   return (
     <div className="space-y-6">
