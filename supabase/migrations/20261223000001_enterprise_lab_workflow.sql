@@ -526,4 +526,6 @@ BEGIN
 END;
 $$;
 
+GRANT EXECUTE ON FUNCTION public.verify_certificate_by_hash(TEXT) TO anon, authenticated, service_role;
+
 NOTIFY pgrst, 'reload schema';

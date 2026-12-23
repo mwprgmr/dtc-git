@@ -93,6 +93,58 @@ async function startServer() {
       });
 
       if (error) {
+        if (error.code === 'PGRST202') {
+          const today = new Date().toISOString().slice(0, 10);
+          const dueEnd = new Date(Date.now() + parsed.data.dueWindowDays * 86400000)
+            .toISOString()
+            .slice(0, 10);
+          const [totalInst, activeWo, completedWo, upcomingInst, overdueInst, pendingQa] =
+            await Promise.all([
+              client.from('instruments').select('id', { count: 'exact' }).neq('status', 'retired').limit(0),
+              client
+                .from('work_orders')
+                .select('id', { count: 'exact' })
+                .in('status', ['draft', 'scheduled', 'in_progress', 'pending_qa'])
+                .limit(0),
+              client.from('work_orders').select('id', { count: 'exact' }).eq('status', 'completed').limit(0),
+              client
+                .from('instruments')
+                .select('id', { count: 'exact' })
+                .neq('status', 'retired')
+                .gte('next_due_date', today)
+                .lte('next_due_date', dueEnd)
+                .limit(0),
+              client
+                .from('instruments')
+                .select('id', { count: 'exact' })
+                .neq('status', 'retired')
+                .lt('next_due_date', today)
+                .limit(0),
+              client.from('work_orders').select('id', { count: 'exact' }).eq('status', 'pending_qa').limit(0),
+            ]);
+          const firstErr =
+            totalInst.error ||
+            activeWo.error ||
+            completedWo.error ||
+            upcomingInst.error ||
+            overdueInst.error ||
+            pendingQa.error;
+          if (firstErr) {
+            sendSupabaseError(res, 'Failed to retrieve dashboard summary metrics.', firstErr);
+            return;
+          }
+          res.json({
+            summary: {
+              total_instruments: totalInst.count ?? 0,
+              active_work_orders: activeWo.count ?? 0,
+              completed_calibrations: completedWo.count ?? 0,
+              upcoming_due: upcomingInst.count ?? 0,
+              overdue_instruments: overdueInst.count ?? 0,
+              pending_qa_approvals: pendingQa.count ?? 0,
+            },
+          });
+          return;
+        }
         console.error('Dashboard summary RPC error:', error.code, error.message);
         sendSupabaseError(res, 'Failed to retrieve dashboard summary metrics.', error);
         return;

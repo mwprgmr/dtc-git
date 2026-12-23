@@ -25,7 +25,8 @@ import {
   YAxis,
 } from 'recharts';
 import { useAuth } from '../context/AuthContext';
-import { apiRequest, formatApiError } from '../lib/api';
+import { ApiError, apiRequest, formatApiError } from '../lib/api';
+import { supabase } from '../lib/supabase';
 import type {
   ActivityDataPoint,
   AppNotification,
@@ -86,6 +87,142 @@ export function DashboardPage() {
   const [workOrdersError, setWorkOrdersError] = useState<string | null>(null);
   const [markingId, setMarkingId] = useState<string | null>(null);
 
+  const loadSummaryDirect = useCallback(async (): Promise<DashboardSummary> => {
+    if (!supabase) throw new Error('Supabase client is not initialized.');
+    const { data, error: rpcErr } = await supabase.rpc('get_dashboard_summary', {
+      p_due_window_days: 30,
+    });
+    if (!rpcErr) {
+      const obj = (data as Record<string, unknown> | null) || {};
+      return {
+        total_instruments: Number(obj.total_instruments ?? 0),
+        active_work_orders: Number(obj.active_work_orders ?? 0),
+        completed_calibrations: Number(obj.completed_calibrations ?? 0),
+        upcoming_due: Number(obj.upcoming_due ?? 0),
+        overdue_instruments: Number(obj.overdue_instruments ?? 0),
+        pending_qa_approvals: Number(obj.pending_qa_approvals ?? 0),
+      };
+    }
+
+    // If RPC is missing from schema cache (PGRST202), compute exact RLS-scoped counts directly
+    if (rpcErr.code === 'PGRST202') {
+      const today = new Date().toISOString().slice(0, 10);
+      const dueEnd = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+      const [totalInst, activeWo, completedWo, upcomingInst, overdueInst, pendingQa] = await Promise.all([
+        supabase.from('instruments').select('id', { count: 'exact' }).neq('status', 'retired').limit(0),
+        supabase
+          .from('work_orders')
+          .select('id', { count: 'exact' })
+          .in('status', ['draft', 'scheduled', 'in_progress', 'pending_qa'])
+          .limit(0),
+        supabase.from('work_orders').select('id', { count: 'exact' }).eq('status', 'completed').limit(0),
+        supabase
+          .from('instruments')
+          .select('id', { count: 'exact' })
+          .neq('status', 'retired')
+          .gte('next_due_date', today)
+          .lte('next_due_date', dueEnd)
+          .limit(0),
+        supabase
+          .from('instruments')
+          .select('id', { count: 'exact' })
+          .neq('status', 'retired')
+          .lt('next_due_date', today)
+          .limit(0),
+        supabase.from('work_orders').select('id', { count: 'exact' }).eq('status', 'pending_qa').limit(0),
+      ]);
+      const firstErr =
+        totalInst.error ||
+        activeWo.error ||
+        completedWo.error ||
+        upcomingInst.error ||
+        overdueInst.error ||
+        pendingQa.error;
+      if (firstErr) throw firstErr;
+      return {
+        total_instruments: totalInst.count ?? 0,
+        active_work_orders: activeWo.count ?? 0,
+        completed_calibrations: completedWo.count ?? 0,
+        upcoming_due: upcomingInst.count ?? 0,
+        overdue_instruments: overdueInst.count ?? 0,
+        pending_qa_approvals: pendingQa.count ?? 0,
+      };
+    }
+
+    throw rpcErr;
+  }, []);
+
+  const loadActivityDirect = useCallback(async (months: number): Promise<ActivityDataPoint[]> => {
+    if (!supabase) throw new Error('Supabase client is not initialized.');
+    const now = new Date();
+    const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (months - 1), 1));
+    const { data, error: qErr } = await supabase
+      .from('work_orders')
+      .select('id, status, scheduled_date, completed_at, created_at')
+      .gte('created_at', start.toISOString())
+      .order('created_at', { ascending: true });
+    if (qErr) throw qErr;
+
+    const buckets = new Map<string, ActivityDataPoint>();
+    for (let i = 0; i < months; i++) {
+      const d = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + i, 1));
+      const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+      const label = d.toLocaleString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' });
+      buckets.set(key, { month: label, scheduled: 0, completed: 0 });
+    }
+    for (const row of data || []) {
+      if (row.created_at) {
+        const rd = new Date(row.created_at);
+        const k = `${rd.getUTCFullYear()}-${String(rd.getUTCMonth() + 1).padStart(2, '0')}`;
+        const b = buckets.get(k);
+        if (b) b.scheduled += 1;
+      }
+      if (row.status === 'completed' && row.completed_at) {
+        const cd = new Date(row.completed_at);
+        const ck = `${cd.getUTCFullYear()}-${String(cd.getUTCMonth() + 1).padStart(2, '0')}`;
+        const cb = buckets.get(ck);
+        if (cb) cb.completed += 1;
+      }
+    }
+    return Array.from(buckets.values());
+  }, []);
+
+  const loadWorkOrdersDirect = useCallback(async (): Promise<RecentWorkOrder[]> => {
+    if (!supabase) throw new Error('Supabase client is not initialized.');
+    const { data, error: qErr } = await supabase
+      .from('work_orders')
+      .select(
+        `
+        id,
+        reference_code,
+        status,
+        priority,
+        scheduled_date,
+        due_date,
+        created_at,
+        customer:customers(name),
+        instrument:instruments(name, asset_tag),
+        assigned_technician:profiles!work_orders_assigned_technician_id_fkey(full_name)
+      `
+      )
+      .order('created_at', { ascending: false })
+      .limit(8);
+    if (qErr) throw qErr;
+    return (data as unknown as RecentWorkOrder[]) || [];
+  }, []);
+
+  const loadNotificationsDirect = useCallback(async (): Promise<AppNotification[]> => {
+    if (!supabase || !profile?.id) return [];
+    const { data, error: qErr } = await supabase
+      .from('notifications')
+      .select('id, title, message, category, is_read, created_at')
+      .eq('recipient_id', profile.id)
+      .order('created_at', { ascending: false })
+      .limit(15);
+    if (qErr) throw qErr;
+    return (data as AppNotification[]) || [];
+  }, [profile?.id]);
+
   const loadDashboard = useCallback(async () => {
     if (!isConfigured || !accessToken) {
       setLoading(false);
@@ -100,6 +237,9 @@ export function DashboardPage() {
       return;
     }
 
+    const isBackendMissing = (err: unknown) =>
+      err instanceof ApiError && err.code === 'SUPABASE_NOT_CONFIGURED';
+
     setLoading(true);
     setError(null);
     setSummaryError(null);
@@ -110,23 +250,35 @@ export function DashboardPage() {
       const [summaryRes, activityRes, workOrdersRes, notificationsRes] = await Promise.allSettled([
         apiRequest<{ summary: DashboardSummary }>('/api/dashboard/summary?dueWindowDays=30', {
           accessToken,
-        }),
+        })
+          .then((r) => r.summary)
+          .catch((e) => (isBackendMissing(e) && supabase ? loadSummaryDirect() : Promise.reject(e))),
         apiRequest<{ activity: ActivityDataPoint[] }>(
           `/api/dashboard/activity?months=${monthsWindow}`,
           { accessToken }
-        ),
+        )
+          .then((r) => r.activity)
+          .catch((e) =>
+            isBackendMissing(e) && supabase ? loadActivityDirect(monthsWindow) : Promise.reject(e)
+          ),
         apiRequest<{ workOrders: RecentWorkOrder[] }>('/api/work-orders/recent?limit=8', {
           accessToken,
-        }),
+        })
+          .then((r) => r.workOrders)
+          .catch((e) => (isBackendMissing(e) && supabase ? loadWorkOrdersDirect() : Promise.reject(e))),
         apiRequest<{ notifications: AppNotification[] }>('/api/notifications', {
           accessToken,
-        }),
+        })
+          .then((r) => r.notifications)
+          .catch((e) =>
+            isBackendMissing(e) && supabase ? loadNotificationsDirect() : Promise.reject(e)
+          ),
       ]);
 
       const errors: string[] = [];
 
       if (summaryRes.status === 'fulfilled') {
-        setSummary(summaryRes.value.summary);
+        setSummary(summaryRes.value);
       } else {
         setSummary(null);
         const msg = formatApiError(summaryRes.reason, 'Failed to load summary metrics.');
@@ -135,7 +287,7 @@ export function DashboardPage() {
       }
 
       if (activityRes.status === 'fulfilled') {
-        setActivity(activityRes.value.activity);
+        setActivity(activityRes.value);
       } else {
         setActivity([]);
         const msg = formatApiError(activityRes.reason, 'Failed to load calibration activity.');
@@ -144,7 +296,7 @@ export function DashboardPage() {
       }
 
       if (workOrdersRes.status === 'fulfilled') {
-        setRecentWorkOrders(workOrdersRes.value.workOrders);
+        setRecentWorkOrders(workOrdersRes.value);
       } else {
         setRecentWorkOrders([]);
         const msg = formatApiError(workOrdersRes.reason, 'Failed to load recent work orders.');
@@ -153,7 +305,7 @@ export function DashboardPage() {
       }
 
       if (notificationsRes.status === 'fulfilled') {
-        setNotifications(notificationsRes.value.notifications);
+        setNotifications(notificationsRes.value);
       } else {
         setNotifications([]);
         const msg = formatApiError(notificationsRes.reason, 'Failed to load notifications.');
@@ -168,7 +320,15 @@ export function DashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, [accessToken, isConfigured, monthsWindow]);
+  }, [
+    accessToken,
+    isConfigured,
+    loadActivityDirect,
+    loadNotificationsDirect,
+    loadSummaryDirect,
+    loadWorkOrdersDirect,
+    monthsWindow,
+  ]);
 
   useEffect(() => {
     void loadDashboard();
@@ -181,6 +341,17 @@ export function DashboardPage() {
       await apiRequest(`/api/notifications/${encodeURIComponent(id)}/read`, {
         method: 'PATCH',
         accessToken,
+      }).catch(async (e) => {
+        if (e instanceof ApiError && e.code === 'SUPABASE_NOT_CONFIGURED' && supabase && profile?.id) {
+          const { error: uErr } = await supabase
+            .from('notifications')
+            .update({ is_read: true })
+            .eq('id', id)
+            .eq('recipient_id', profile.id);
+          if (uErr) throw uErr;
+          return;
+        }
+        throw e;
       });
       setNotifications((prev) =>
         prev.map((item) => (item.id === id ? { ...item, is_read: true } : item))

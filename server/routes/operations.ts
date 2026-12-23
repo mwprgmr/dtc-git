@@ -36,20 +36,24 @@ operationsRouter.get('/health/supabase', async (_req: Request, res: Response) =>
       auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
     });
 
-    const { error } = await anonClient
-      .from('profiles')
-      .select('id', { head: true, count: 'exact' })
-      .limit(1);
+    const [profilesCheck, workOrdersCheck] = await Promise.all([
+      anonClient.from('profiles').select('id').limit(1),
+      anonClient.from('work_orders').select('id').limit(1),
+    ]);
+    const error = profilesCheck.error || workOrdersCheck.error;
 
     if (error) {
       const schemaMissing =
-        error.code === '42P01' || error.message.toLowerCase().includes('does not exist');
+        error.code === '42P01' ||
+        error.code === 'PGRST205' ||
+        error.message.toLowerCase().includes('does not exist') ||
+        error.message.toLowerCase().includes('could not find the table');
       res.json({
         envConfigured: true,
         reachable: !error.message.toLowerCase().includes('fetch failed'),
         schemaReady: false,
         message: schemaMissing
-          ? 'Connected to Supabase, but foundation migration tables are missing.'
+          ? `Connected to Supabase, but database migrations have not been applied yet (${error.message}).`
           : `Supabase responded with: ${error.message}`,
       });
       return;
