@@ -33,14 +33,6 @@ import type {
   RecentWorkOrder,
   WorkOrderStatus,
 } from '../types/database';
-import {
-  DEMO_ACTIVITY_12M,
-  DEMO_ACTIVITY_6M,
-  DEMO_DASHBOARD_SUMMARY,
-  DEMO_NOTIFICATIONS,
-  DEMO_RECENT_WORK_ORDERS,
-  DEMO_ROLE_ACCOUNTS,
-} from '../data/demoData';
 import { StatCard } from '../components/ui/StatCard';
 import { DataTable, type TableColumn } from '../components/ui/DataTable';
 import { EmptyState, ErrorState } from '../components/ui/StateViews';
@@ -75,26 +67,17 @@ function formatDate(dateStr: string | null | undefined): string {
 }
 
 export function DashboardPage() {
-  const { accessToken, isConfigured, isLayoutPreview, profile, effectiveRole } = useAuth();
-  const isDemoMode = !isConfigured && isLayoutPreview;
+  const { accessToken, isConfigured, profile, effectiveRole } = useAuth();
 
   const [monthsWindow, setMonthsWindow] = useState<6 | 12>(6);
   const [statusFilter, setStatusFilter] = useState<'all' | WorkOrderStatus>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedOrder, setSelectedOrder] = useState<RecentWorkOrder | null>(null);
 
-  const [summary, setSummary] = useState<DashboardSummary | null>(
-    isDemoMode ? DEMO_DASHBOARD_SUMMARY : null
-  );
-  const [activity, setActivity] = useState<ActivityDataPoint[]>(
-    isDemoMode ? DEMO_ACTIVITY_6M : []
-  );
-  const [recentWorkOrders, setRecentWorkOrders] = useState<RecentWorkOrder[]>(
-    isDemoMode ? DEMO_RECENT_WORK_ORDERS : []
-  );
-  const [notifications, setNotifications] = useState<AppNotification[]>(
-    isDemoMode ? DEMO_NOTIFICATIONS : []
-  );
+  const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [activity, setActivity] = useState<ActivityDataPoint[]>([]);
+  const [recentWorkOrders, setRecentWorkOrders] = useState<RecentWorkOrder[]>([]);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
 
   const [loading, setLoading] = useState<boolean>(isConfigured);
   const [error, setError] = useState<string | null>(null);
@@ -104,18 +87,6 @@ export function DashboardPage() {
   const [markingId, setMarkingId] = useState<string | null>(null);
 
   const loadDashboard = useCallback(async () => {
-    if (isDemoMode) {
-      setLoading(false);
-      setError(null);
-      setSummaryError(null);
-      setActivityError(null);
-      setWorkOrdersError(null);
-      setSummary(DEMO_DASHBOARD_SUMMARY);
-      setActivity(monthsWindow === 12 ? DEMO_ACTIVITY_12M : DEMO_ACTIVITY_6M);
-      setRecentWorkOrders(DEMO_RECENT_WORK_ORDERS);
-      return;
-    }
-
     if (!isConfigured || !accessToken) {
       setLoading(false);
       setSummary(null);
@@ -197,19 +168,13 @@ export function DashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, [accessToken, isConfigured, isDemoMode, monthsWindow]);
+  }, [accessToken, isConfigured, monthsWindow]);
 
   useEffect(() => {
     void loadDashboard();
   }, [loadDashboard]);
 
   const handleMarkNotificationRead = async (id: string) => {
-    if (isDemoMode) {
-      setNotifications((prev) =>
-        prev.map((item) => (item.id === id ? { ...item, is_read: true } : item))
-      );
-      return;
-    }
     if (!accessToken) return;
     setMarkingId(id);
     try {
@@ -306,10 +271,8 @@ export function DashboardPage() {
   ];
 
   const hasActivityValues = activity.some((point) => point.scheduled > 0 || point.completed > 0);
-  const showData = isConfigured || isDemoMode;
-  const demoAccount = isDemoMode && effectiveRole ? DEMO_ROLE_ACCOUNTS[effectiveRole] : null;
-  const greetingName =
-    profile?.full_name?.trim().split(' ')[0] || demoAccount?.fullName.split(' ')[0];
+  const showData = isConfigured;
+  const greetingName = profile?.full_name?.trim().split(' ')[0];
 
   return (
     <div className="space-y-6">
@@ -348,25 +311,6 @@ export function DashboardPage() {
           )}
         </div>
       </div>
-
-      {/* Quiet disclosure banner in Client Review Demo Mode */}
-      {isDemoMode && (
-        <div className="animate-enter-up rounded-xl border border-[#DFD9CF] bg-[#F3F1ED] px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="text-xs text-[#0B2B48] leading-relaxed">
-            <span className="font-display font-bold tracking-wide text-[#D92014] mr-1.5">
-              CLIENT REVIEW DEMO
-            </span>
-            Showing illustrative sample records while Supabase is unconnected. Once environment
-            variables are configured, this view switches exclusively to live PostgreSQL data.
-          </div>
-          <Link
-            to="/settings"
-            className="text-xs font-display font-bold text-[#0B2B48] hover:text-[#D92014] whitespace-nowrap shrink-0 transition-colors"
-          >
-            Setup Guide →
-          </Link>
-        </div>
-      )}
 
       {/* Global error state */}
       {error && (
@@ -450,9 +394,7 @@ export function DashboardPage() {
                 Calibration Activity
               </h2>
               <p className="text-xs text-[#756E62] mt-0.5">
-                {isDemoMode
-                  ? 'Illustrative monthly work orders created versus completed'
-                  : 'Monthly work orders created versus completed in Supabase'}
+                Monthly work orders created versus completed in Supabase
               </p>
             </div>
 
@@ -780,12 +722,6 @@ export function DashboardPage() {
                   {formatDate(selectedOrder.due_date)}
                 </dd>
               </div>
-              {isDemoMode && (
-                <p className="text-xs text-[#756E62] bg-[#F3F1ED] border border-[#DFD9CF] rounded-lg p-3 leading-relaxed">
-                  Illustrative demo record for client review. Calibration test execution, formulas,
-                  and document generation are deferred to subsequent modules.
-                </p>
-              )}
             </dl>
 
             <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-2">

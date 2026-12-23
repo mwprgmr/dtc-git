@@ -1,8 +1,13 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import {
   CheckCircle2,
   Download,
   FilePlus2,
+  FlaskConical,
+  Hash,
+  History,
+  Pencil,
   Plus,
   QrCode,
   ShieldCheck,
@@ -11,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest, formatApiError } from '../lib/api';
+import { calculateNextDueDate } from '../lib/metrology';
 import type {
   AuditLogRecord,
   CalibrationMeasurement,
@@ -27,6 +33,8 @@ import { DataTable } from '../components/ui/DataTable';
 import { Button } from '../components/ui/Button';
 import { ErrorState } from '../components/ui/StateViews';
 import { CalibrationLabelModal, type LabelTarget } from '../components/ui/CalibrationLabelModal';
+import { InstrumentHistoryDrawer } from '../components/ui/InstrumentHistoryDrawer';
+import { CertificateDesignerModal, type CertificateDesignerMode } from '../components/ui/CertificateDesignerModal';
 import { NAVIGATION_ITEMS } from '../config/navigation';
 import { ModuleFoundationPage } from './ModuleFoundationPage';
 
@@ -42,12 +50,28 @@ export function CustomersLivePage() {
   const [loading, setLoading] = useState(isConfigured);
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [contact, setContact] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [address, setAddress] = useState('');
   const [city, setCity] = useState('Riyadh');
+  const [country, setCountry] = useState('Saudi Arabia');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const resetForm = () => {
+    setEditingId(null);
+    setName('');
+    setContact('');
+    setEmail('');
+    setPhone('');
+    setAddress('');
+    setCity('Riyadh');
+    setCountry('Saudi Arabia');
+    setFormError(null);
+  };
 
   const load = useCallback(async () => {
     if (!isConfigured || !accessToken) return;
@@ -69,23 +93,51 @@ export function CustomersLivePage() {
 
   if (!isConfigured) return <ModuleFoundationPage item={navItem} />;
 
-  const handleCreate = async (e: FormEvent) => {
+  const startEdit = (row: CustomerRecord) => {
+    setEditingId(row.id);
+    setName(row.name);
+    setContact(row.contact_person || '');
+    setEmail(row.email || '');
+    setPhone(row.phone || '');
+    setAddress(row.address || '');
+    setCity(row.city || '');
+    setCountry(row.country || 'Saudi Arabia');
+    setFormError(null);
+    setShowCreate(true);
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setFormError(null);
     try {
-      await apiRequest('/api/customers', {
-        method: 'POST',
-        accessToken,
-        body: { name, contact_person: contact || null, email: email || null, city: city || null },
-      });
-      setName('');
-      setContact('');
-      setEmail('');
+      const body = {
+        name,
+        contact_person: contact || null,
+        email: email || null,
+        phone: phone || null,
+        address: address || null,
+        city: city || null,
+        country: country || 'Saudi Arabia',
+      };
+      if (editingId) {
+        await apiRequest(`/api/customers/${encodeURIComponent(editingId)}`, {
+          method: 'PATCH',
+          accessToken,
+          body,
+        });
+      } else {
+        await apiRequest('/api/customers', {
+          method: 'POST',
+          accessToken,
+          body,
+        });
+      }
+      resetForm();
       setShowCreate(false);
       await load();
     } catch (err) {
-      setFormError(formatApiError(err, 'Failed to create customer.'));
+      setFormError(formatApiError(err, editingId ? 'Failed to update customer.' : 'Failed to create customer.'));
     } finally {
       setSaving(false);
     }
@@ -131,7 +183,14 @@ export function CustomersLivePage() {
           <p className="text-sm text-[#756E62] mt-1">{navItem.description}</p>
         </div>
         {canWrite && (
-          <Button variant="primary" size="sm" onClick={() => setShowCreate(true)}>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => {
+              resetForm();
+              setShowCreate(true);
+            }}
+          >
             <Plus className="w-3.5 h-3.5" />
             Add Customer
           </Button>
@@ -139,23 +198,46 @@ export function CustomersLivePage() {
       </div>
 
       {showCreate && (
-        <form onSubmit={handleCreate} className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+        <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="font-display text-sm font-bold text-[#0B2B48]">New Customer Organization</h2>
-            <button type="button" onClick={() => setShowCreate(false)} className="text-slate-400 hover:text-[#0B2B48]">
+            <h2 className="font-display text-sm font-bold text-[#0B2B48]">
+              {editingId ? 'Edit Customer Organization' : 'New Customer Organization'}
+            </h2>
+            <button
+              type="button"
+              onClick={() => {
+                resetForm();
+                setShowCreate(false);
+              }}
+              className="text-slate-400 hover:text-[#0B2B48]"
+            >
               <X className="w-4 h-4" />
             </button>
           </div>
           {formError && <p className="text-xs text-[#D92014]">{formError}</p>}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Organization name" className="px-3 py-2 text-xs rounded-lg border border-slate-300" />
+            <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Organization name *" className="px-3 py-2 text-xs rounded-lg border border-slate-300" />
             <input value={contact} onChange={(e) => setContact(e.target.value)} placeholder="Primary contact" className="px-3 py-2 text-xs rounded-lg border border-slate-300" />
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Contact email" className="px-3 py-2 text-xs rounded-lg border border-slate-300" />
+            <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone number" className="px-3 py-2 text-xs rounded-lg border border-slate-300" />
+            <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Street address / industrial area" className="sm:col-span-2 px-3 py-2 text-xs rounded-lg border border-slate-300" />
             <input value={city} onChange={(e) => setCity(e.target.value)} placeholder="City" className="px-3 py-2 text-xs rounded-lg border border-slate-300" />
+            <input value={country} onChange={(e) => setCountry(e.target.value)} placeholder="Country" className="px-3 py-2 text-xs rounded-lg border border-slate-300" />
           </div>
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" size="sm" onClick={() => setShowCreate(false)}>Cancel</Button>
-            <Button type="submit" variant="navy" size="sm" disabled={saving}>{saving ? 'Saving...' : 'Save Customer'}</Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                resetForm();
+                setShowCreate(false);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="navy" size="sm" disabled={saving}>
+              {saving ? 'Saving...' : editingId ? 'Update Customer' : 'Save Customer'}
+            </Button>
           </div>
         </form>
       )}
@@ -173,7 +255,8 @@ export function CustomersLivePage() {
             { key: 'name', header: 'Organization', render: (r) => <span className="text-xs font-semibold text-[#0B2B48]">{r.name}</span> },
             { key: 'contact', header: 'Contact', render: (r) => <span className="text-xs">{r.contact_person || '—'}</span> },
             { key: 'email', header: 'Email', render: (r) => <span className="text-xs font-mono text-[#756E62]">{r.email || '—'}</span> },
-            { key: 'city', header: 'City', render: (r) => <span className="text-xs">{r.city || '—'}</span> },
+            { key: 'phone', header: 'Phone', render: (r) => <span className="text-xs font-mono text-[#756E62]">{r.phone || '—'}</span> },
+            { key: 'city', header: 'Location', render: (r) => <span className="text-xs">{[r.city, r.country].filter(Boolean).join(', ') || '—'}</span> },
             { key: 'status', header: 'Status', render: (r) => <span className={`text-xs font-semibold ${r.is_active ? 'text-emerald-700' : 'text-slate-400'}`}>{r.is_active ? 'Active' : 'Inactive'}</span> },
             ...(canWrite
               ? [{
@@ -182,6 +265,9 @@ export function CustomersLivePage() {
                   align: 'right' as const,
                   render: (r: CustomerRecord) => (
                     <div className="inline-flex items-center gap-3">
+                      <button type="button" onClick={() => startEdit(r)} className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B2B48] hover:text-[#D92014] cursor-pointer">
+                        <Pencil className="w-3 h-3" /> Edit
+                      </button>
                       <button type="button" onClick={() => void handleToggleActive(r)} className="text-xs font-semibold text-[#0B2B48] hover:text-[#D92014] cursor-pointer">
                         {r.is_active ? 'Deactivate' : 'Activate'}
                       </button>
@@ -214,12 +300,27 @@ export function InstrumentsLivePage({ navId = 'instruments' }: { navId?: 'instru
   const [loading, setLoading] = useState(isConfigured);
   const [error, setError] = useState<string | null>(null);
   const [labelTarget, setLabelTarget] = useState<LabelTarget | null>(null);
+  const [historyInstrumentId, setHistoryInstrumentId] = useState<string | null>(null);
+  const [recallFilter, setRecallFilter] = useState<'all' | 'overdue' | 'due30' | 'due60' | 'in_calibration' | 'out_of_service'>(
+    navId === 'schedule' ? 'due60' : 'all'
+  );
 
   const [showCreate, setShowCreate] = useState(false);
   const [customerId, setCustomerId] = useState('');
   const [name, setName] = useState('');
   const [assetTag, setAssetTag] = useState('');
+  const [manufacturer, setManufacturer] = useState('');
+  const [model, setModel] = useState('');
   const [serialNumber, setSerialNumber] = useState('');
+  const [category, setCategory] = useState('');
+  const [measurementRange, setMeasurementRange] = useState('');
+  const [accuracyClass, setAccuracyClass] = useState('');
+  const [resolution, setResolution] = useState('');
+  const [unitOfMeasure, setUnitOfMeasure] = useState('');
+  const [procedureRef, setProcedureRef] = useState('');
+  const [location, setLocation] = useState('');
+  const [intervalMonths, setIntervalMonths] = useState('12');
+  const [lastCalDate, setLastCalDate] = useState('');
   const [nextDueDate, setNextDueDate] = useState('');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -238,7 +339,7 @@ export function InstrumentsLivePage({ navId = 'instruments' }: { navId?: 'instru
       setRows(instRes.instruments);
       setCustomers(custRes.customers);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to load instruments.');
+      setError(formatApiError(e, 'Failed to load instruments.'));
     } finally {
       setLoading(false);
     }
@@ -248,7 +349,36 @@ export function InstrumentsLivePage({ navId = 'instruments' }: { navId?: 'instru
     void load();
   }, [load]);
 
+  const filteredRows = useMemo(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    const in30 = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+    const in60 = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10);
+    return rows.filter((r) => {
+      if (recallFilter === 'all') return true;
+      if (recallFilter === 'overdue') return Boolean(r.next_due_date && r.next_due_date < today && r.status !== 'retired');
+      if (recallFilter === 'due30') return Boolean(r.next_due_date && r.next_due_date >= today && r.next_due_date <= in30 && r.status !== 'retired');
+      if (recallFilter === 'due60') return Boolean(r.next_due_date && r.next_due_date <= in60 && r.status !== 'retired');
+      if (recallFilter === 'in_calibration') return r.status === 'in_calibration';
+      if (recallFilter === 'out_of_service') return r.status === 'out_of_service';
+      return true;
+    });
+  }, [recallFilter, rows]);
+
   if (!isConfigured) return <ModuleFoundationPage item={navItem} />;
+
+  const handleLastCalChange = (val: string) => {
+    setLastCalDate(val);
+    const computed = calculateNextDueDate(val, Number(intervalMonths) || null);
+    if (computed) setNextDueDate(computed);
+  };
+
+  const handleIntervalChange = (val: string) => {
+    setIntervalMonths(val);
+    if (lastCalDate) {
+      const computed = calculateNextDueDate(lastCalDate, Number(val) || null);
+      if (computed) setNextDueDate(computed);
+    }
+  };
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
@@ -262,13 +392,34 @@ export function InstrumentsLivePage({ navId = 'instruments' }: { navId?: 'instru
           customer_id: customerId,
           name,
           asset_tag: assetTag || null,
+          manufacturer: manufacturer || null,
+          model: model || null,
           serial_number: serialNumber || null,
+          category: category || null,
+          measurement_range: measurementRange || null,
+          accuracy_class: accuracyClass || null,
+          resolution: resolution || null,
+          unit_of_measure: unitOfMeasure || null,
+          procedure_reference: procedureRef || null,
+          location: location || null,
+          calibration_interval_months: intervalMonths ? Number(intervalMonths) : null,
+          last_calibration_date: lastCalDate || null,
           next_due_date: nextDueDate || null,
         },
       });
       setName('');
       setAssetTag('');
+      setManufacturer('');
+      setModel('');
       setSerialNumber('');
+      setCategory('');
+      setMeasurementRange('');
+      setAccuracyClass('');
+      setResolution('');
+      setUnitOfMeasure('');
+      setProcedureRef('');
+      setLocation('');
+      setLastCalDate('');
       setNextDueDate('');
       setShowCreate(false);
       await load();
@@ -306,8 +457,10 @@ export function InstrumentsLivePage({ navId = 'instruments' }: { navId?: 'instru
     }
   };
 
+  const today = new Date().toISOString().slice(0, 10);
+
   return (
-    <div className="space-y-6 animate-enter-up">
+    <div className="space-y-5 animate-enter-up">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <div className="text-xs font-display font-bold tracking-[0.16em] text-[#938B7D] mb-1">OPERATIONS</div>
@@ -322,6 +475,33 @@ export function InstrumentsLivePage({ navId = 'instruments' }: { navId?: 'instru
         )}
       </div>
 
+      {/* Recall Status Filter Tabs */}
+      <div className="flex flex-wrap gap-1.5 border-b border-slate-200 pb-2">
+        {(
+          [
+            ['all', 'All'],
+            ['overdue', 'Overdue'],
+            ['due30', 'Due ≤30d'],
+            ['due60', 'Due ≤60d'],
+            ['in_calibration', 'In Calibration'],
+            ['out_of_service', 'Out of Service'],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setRecallFilter(key)}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
+              recallFilter === key
+                ? 'bg-[#0B2B48] text-white'
+                : 'bg-white border border-slate-200 text-[#756E62] hover:text-[#0B2B48]'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       {showCreate && (
         <form onSubmit={handleCreate} className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
           <div className="flex items-center justify-between">
@@ -331,15 +511,35 @@ export function InstrumentsLivePage({ navId = 'instruments' }: { navId?: 'instru
             </button>
           </div>
           {formError && <p className="text-xs text-[#D92014]">{formError}</p>}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-            <select required value={customerId} onChange={(e) => setCustomerId(e.target.value)} className="px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white">
-              <option value="">Select customer...</option>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <select required value={customerId} onChange={(e) => setCustomerId(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-300 bg-white">
+              <option value="">Select customer *</option>
               {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
-            <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Instrument name" className="px-3 py-2 text-xs rounded-lg border border-slate-300" />
-            <input value={assetTag} onChange={(e) => setAssetTag(e.target.value)} placeholder="Asset tag" className="px-3 py-2 text-xs rounded-lg border border-slate-300" />
-            <input value={serialNumber} onChange={(e) => setSerialNumber(e.target.value)} placeholder="Serial number" className="px-3 py-2 text-xs rounded-lg border border-slate-300" />
-            <input type="date" value={nextDueDate} onChange={(e) => setNextDueDate(e.target.value)} className="px-3 py-2 text-xs rounded-lg border border-slate-300" />
+            <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Instrument name *" className="px-3 py-2 rounded-lg border border-slate-300" />
+            <input value={assetTag} onChange={(e) => setAssetTag(e.target.value)} placeholder="Asset tag" className="px-3 py-2 rounded-lg border border-slate-300 font-mono" />
+            <input value={serialNumber} onChange={(e) => setSerialNumber(e.target.value)} placeholder="Serial number" className="px-3 py-2 rounded-lg border border-slate-300 font-mono" />
+            <input value={manufacturer} onChange={(e) => setManufacturer(e.target.value)} placeholder="Manufacturer" className="px-3 py-2 rounded-lg border border-slate-300" />
+            <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="Model" className="px-3 py-2 rounded-lg border border-slate-300" />
+            <input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Discipline / category" className="px-3 py-2 rounded-lg border border-slate-300" />
+            <input value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Site / location" className="px-3 py-2 rounded-lg border border-slate-300" />
+            <input value={measurementRange} onChange={(e) => setMeasurementRange(e.target.value)} placeholder="Range (e.g. 0 to 100 bar)" className="px-3 py-2 rounded-lg border border-slate-300" />
+            <input value={accuracyClass} onChange={(e) => setAccuracyClass(e.target.value)} placeholder="Accuracy class / spec" className="px-3 py-2 rounded-lg border border-slate-300" />
+            <input value={resolution} onChange={(e) => setResolution(e.target.value)} placeholder="Resolution" className="px-3 py-2 rounded-lg border border-slate-300" />
+            <input value={unitOfMeasure} onChange={(e) => setUnitOfMeasure(e.target.value)} placeholder="Unit of measure" className="px-3 py-2 rounded-lg border border-slate-300" />
+            <input value={procedureRef} onChange={(e) => setProcedureRef(e.target.value)} placeholder="Procedure / method ref" className="px-3 py-2 rounded-lg border border-slate-300" />
+            <label className="space-y-0.5">
+              <span className="text-[10px] text-[#756E62]">Interval (months)</span>
+              <input type="number" min={1} max={120} value={intervalMonths} onChange={(e) => handleIntervalChange(e.target.value)} className="w-full px-3 py-1.5 rounded-lg border border-slate-300 font-mono" />
+            </label>
+            <label className="space-y-0.5">
+              <span className="text-[10px] text-[#756E62]">Last Cal Date</span>
+              <input type="date" value={lastCalDate} onChange={(e) => handleLastCalChange(e.target.value)} className="w-full px-3 py-1.5 rounded-lg border border-slate-300 font-mono" />
+            </label>
+            <label className="space-y-0.5">
+              <span className="text-[10px] text-[#756E62]">Next Due Date</span>
+              <input type="date" value={nextDueDate} onChange={(e) => setNextDueDate(e.target.value)} className="w-full px-3 py-1.5 rounded-lg border border-slate-300 font-mono" />
+            </label>
           </div>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" size="sm" onClick={() => setShowCreate(false)}>Cancel</Button>
@@ -350,19 +550,52 @@ export function InstrumentsLivePage({ navId = 'instruments' }: { navId?: 'instru
 
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <DataTable
-          data={rows}
+          data={filteredRows}
           rowKey={(r) => r.id}
           isLoading={loading}
           error={error}
           onRetry={() => void load()}
-          emptyTitle="No instruments registered"
-          emptyDescription="Register customer instruments to schedule work orders and print QR calibration labels."
+          emptyTitle="No instruments match this filter"
+          emptyDescription="Register customer instruments with technical specs to schedule work orders and print QR calibration labels."
           columns={[
             { key: 'tag', header: 'Asset Tag', render: (r) => <span className="text-xs font-mono font-semibold text-[#0B2B48]">{r.asset_tag || '—'}</span> },
-            { key: 'name', header: 'Instrument', render: (r) => <span className="text-xs font-semibold text-[#0B2B48]">{r.name}</span> },
+            {
+              key: 'name',
+              header: 'Instrument',
+              render: (r) => (
+                <div>
+                  <div className="text-xs font-semibold text-[#0B2B48]">{r.name}</div>
+                  {(r.manufacturer || r.model) && (
+                    <div className="text-[11px] text-[#756E62]">{[r.manufacturer, r.model].filter(Boolean).join(' · ')}</div>
+                  )}
+                </div>
+              ),
+            },
             { key: 'customer', header: 'Customer', render: (r) => <span className="text-xs">{r.customer?.name || '—'}</span> },
+            {
+              key: 'specs',
+              header: 'Range / Accuracy',
+              render: (r) => (
+                <div className="text-[11px] font-mono text-[#756E62]">
+                  <div>{r.measurement_range || '—'}</div>
+                  {r.accuracy_class && <div className="text-[10px]">{r.accuracy_class}</div>}
+                </div>
+              ),
+            },
             { key: 'serial', header: 'Serial', render: (r) => <span className="text-xs font-mono text-[#756E62]">{r.serial_number || '—'}</span> },
-            { key: 'due', header: 'Next Due', align: 'right', render: (r) => <span className="text-xs font-mono tabular-nums">{r.next_due_date || '—'}</span> },
+            {
+              key: 'due',
+              header: 'Next Due',
+              align: 'right',
+              render: (r) => {
+                const isOverdue = Boolean(r.next_due_date && r.next_due_date < today && r.status !== 'retired');
+                return (
+                  <span className={`text-xs font-mono tabular-nums ${isOverdue ? 'font-bold text-[#D92014]' : ''}`}>
+                    {r.next_due_date || '—'}
+                  </span>
+                );
+              },
+            },
             {
               key: 'status',
               header: 'Status',
@@ -388,6 +621,14 @@ export function InstrumentsLivePage({ navId = 'instruments' }: { navId?: 'instru
               align: 'right',
               render: (r) => (
                 <div className="inline-flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setHistoryInstrumentId(r.id)}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B2B48] hover:text-[#D92014] cursor-pointer"
+                  >
+                    <History className="w-3.5 h-3.5" />
+                    History
+                  </button>
                   <button
                     type="button"
                     onClick={() =>
@@ -422,6 +663,7 @@ export function InstrumentsLivePage({ navId = 'instruments' }: { navId?: 'instru
       </div>
 
       <CalibrationLabelModal target={labelTarget} onClose={() => setLabelTarget(null)} />
+      <InstrumentHistoryDrawer instrumentId={historyInstrumentId} onClose={() => setHistoryInstrumentId(null)} />
     </div>
   );
 }
@@ -449,6 +691,9 @@ export function WorkOrdersLivePage() {
   const [assignedTechId, setAssignedTechId] = useState('');
   const [refCode, setRefCode] = useState('');
   const [dueDate, setDueDate] = useState('');
+  const [receivedAt, setReceivedAt] = useState('');
+  const [receivedCondition, setReceivedCondition] = useState('');
+  const [procedureRef, setProcedureRef] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
   // Slide-over active work order workspace
@@ -466,9 +711,9 @@ export function WorkOrdersLivePage() {
   const [refVal, setRefVal] = useState('');
   const [indVal, setIndVal] = useState('');
 
-  // QA + PDF forms
+  // QA + Certificate Designer
   const [qaComments, setQaComments] = useState('');
-  const [docRef, setDocRef] = useState('');
+  const [designerMode, setDesignerMode] = useState<CertificateDesignerMode | null>(null);
   const [generatedUrl, setGeneratedUrl] = useState<string | null>(null);
 
   const loadList = useCallback(async () => {
@@ -527,6 +772,20 @@ export function WorkOrdersLivePage() {
 
   const matchingInstruments = instruments.filter((i) => !customerId || i.customer_id === customerId);
 
+  const handleAllocateWoNumber = async () => {
+    setFormError(null);
+    try {
+      const res = await apiRequest<{ number: string }>('/api/numbers/next', {
+        method: 'POST',
+        accessToken,
+        body: { kind: 'work_order' },
+      });
+      setRefCode(res.number);
+    } catch (err) {
+      setFormError(formatApiError(err, 'Failed to allocate next work order number.'));
+    }
+  };
+
   const handleCreateOrder = async (e: FormEvent) => {
     e.preventDefault();
     setFormError(null);
@@ -540,11 +799,17 @@ export function WorkOrdersLivePage() {
           assigned_technician_id: assignedTechId || null,
           reference_code: refCode || null,
           due_date: dueDate || null,
+          received_at: receivedAt || null,
+          received_condition: receivedCondition || null,
+          procedure_reference: procedureRef || null,
         },
       });
       setRefCode('');
       setInstrumentId('');
       setAssignedTechId('');
+      setReceivedAt('');
+      setReceivedCondition('');
+      setProcedureRef('');
       setShowCreate(false);
       await loadList();
     } catch (err) {
@@ -675,23 +940,6 @@ export function WorkOrdersLivePage() {
     }
   };
 
-  const handleGeneratePdf = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!selectedId || !docRef.trim()) return;
-    setDetailError(null);
-    try {
-      const res = await apiRequest<{ verificationUrl: string }>('/api/certificates/generate', {
-        method: 'POST',
-        accessToken,
-        body: { work_order_id: selectedId, document_reference: docRef.trim() },
-      });
-      setGeneratedUrl(res.verificationUrl);
-      setDocRef('');
-    } catch (err) {
-      setDetailError(formatApiError(err, 'Failed to generate certificate PDF.'));
-    }
-  };
-
   return (
     <div className="space-y-6 animate-enter-up">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -715,21 +963,36 @@ export function WorkOrdersLivePage() {
             <button type="button" onClick={() => setShowCreate(false)} className="text-slate-400 hover:text-[#0B2B48]"><X className="w-4 h-4" /></button>
           </div>
           {formError && <p className="text-xs text-[#D92014]">{formError}</p>}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-            <select required value={customerId} onChange={(e) => { setCustomerId(e.target.value); setInstrumentId(''); }} className="px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white">
-              <option value="">Select customer...</option>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <select required value={customerId} onChange={(e) => { setCustomerId(e.target.value); setInstrumentId(''); }} className="px-3 py-2 rounded-lg border border-slate-300 bg-white">
+              <option value="">Select customer *</option>
               {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
-            <select required value={instrumentId} onChange={(e) => setInstrumentId(e.target.value)} className="px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white">
-              <option value="">Select instrument...</option>
+            <select required value={instrumentId} onChange={(e) => setInstrumentId(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-300 bg-white">
+              <option value="">Select instrument *</option>
               {matchingInstruments.map((i) => <option key={i.id} value={i.id}>{i.name} {i.asset_tag ? `(${i.asset_tag})` : ''}</option>)}
             </select>
-            <select value={assignedTechId} onChange={(e) => setAssignedTechId(e.target.value)} className="px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white">
+            <select value={assignedTechId} onChange={(e) => setAssignedTechId(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-300 bg-white">
               <option value="">Assign technician (optional)</option>
               {staff.map((s) => <option key={s.id} value={s.id}>{s.full_name || 'Unnamed'} ({s.role})</option>)}
             </select>
-            <input value={refCode} onChange={(e) => setRefCode(e.target.value)} placeholder="Reference code (optional)" className="px-3 py-2 text-xs rounded-lg border border-slate-300" />
-            <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="px-3 py-2 text-xs rounded-lg border border-slate-300" />
+            <div className="flex gap-1.5">
+              <input value={refCode} onChange={(e) => setRefCode(e.target.value)} placeholder="WO Number" className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-slate-300 font-mono" />
+              <Button type="button" variant="secondary" size="sm" onClick={() => void handleAllocateWoNumber()} title="Allocate next atomic WO number">
+                <Hash className="w-3.5 h-3.5" />
+                Next #
+              </Button>
+            </div>
+            <label className="space-y-0.5">
+              <span className="text-[10px] text-[#756E62]">Due Date</span>
+              <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="w-full px-3 py-1.5 rounded-lg border border-slate-300 font-mono" />
+            </label>
+            <label className="space-y-0.5">
+              <span className="text-[10px] text-[#756E62]">Instrument Received At</span>
+              <input type="datetime-local" value={receivedAt} onChange={(e) => setReceivedAt(e.target.value)} className="w-full px-3 py-1.5 rounded-lg border border-slate-300 font-mono" />
+            </label>
+            <input value={receivedCondition} onChange={(e) => setReceivedCondition(e.target.value)} placeholder="Receipt condition (e.g. Intact, powered on)" className="px-3 py-2 rounded-lg border border-slate-300" />
+            <input value={procedureRef} onChange={(e) => setProcedureRef(e.target.value)} placeholder="Procedure / method reference" className="px-3 py-2 rounded-lg border border-slate-300" />
           </div>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" size="sm" onClick={() => setShowCreate(false)}>Cancel</Button>
@@ -753,7 +1016,22 @@ export function WorkOrdersLivePage() {
             { key: 'inst', header: 'Instrument', render: (r) => <span className="text-xs font-semibold">{r.instrument?.name || '—'}</span> },
             { key: 'cust', header: 'Customer', render: (r) => <span className="text-xs">{r.customer?.name || '—'}</span> },
             { key: 'due', header: 'Due Date', align: 'right', render: (r) => <span className="text-xs font-mono">{r.due_date || '—'}</span> },
-            { key: 'status', header: 'Status', align: 'right', render: (r) => <span className="text-xs font-semibold capitalize">{r.status.replace('_', ' ')}</span> },
+            { key: 'status', header: 'Status', render: (r) => <span className="text-xs font-semibold capitalize">{r.status.replace('_', ' ')}</span> },
+            {
+              key: 'workbench',
+              header: 'Workbench',
+              align: 'right',
+              render: (r) => (
+                <Link
+                  to={`/testing/${r.id}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#D92014] hover:underline"
+                >
+                  <FlaskConical className="w-3.5 h-3.5" />
+                  Test
+                </Link>
+              ),
+            },
           ]}
         />
       </div>
@@ -763,12 +1041,21 @@ export function WorkOrdersLivePage() {
         <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true">
           <div className="fixed inset-0 bg-[#061829]/45" onClick={() => setSelectedId(null)} />
           <div className="relative z-10 w-full max-w-2xl bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col animate-slide-right">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-              <div>
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+              <div className="min-w-0">
                 <div className="text-xs font-mono text-[#D92014]">{detailOrder?.reference_code || selectedId.slice(0, 8)}</div>
-                <h2 className="font-display text-lg font-extrabold text-[#0B2B48]">{detailOrder?.instrument?.name || 'Work Order Workspace'}</h2>
+                <h2 className="font-display text-lg font-extrabold text-[#0B2B48] truncate">{detailOrder?.instrument?.name || 'Work Order Workspace'}</h2>
               </div>
-              <button type="button" onClick={() => setSelectedId(null)} className="p-1.5 rounded text-slate-400 hover:text-[#0B2B48]"><X className="w-4 h-4" /></button>
+              <div className="flex items-center gap-2 shrink-0">
+                <Link
+                  to={`/testing/${selectedId}`}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B2B48] text-white text-xs font-semibold hover:bg-[#133d63] transition-colors"
+                >
+                  <FlaskConical className="w-3.5 h-3.5" />
+                  Open Calibration Workbench
+                </Link>
+                <button type="button" onClick={() => setSelectedId(null)} className="p-1.5 rounded text-slate-400 hover:text-[#0B2B48]"><X className="w-4 h-4" /></button>
+              </div>
             </div>
 
             <div className="flex-1 overflow-y-auto p-6 space-y-6">
@@ -913,10 +1200,23 @@ export function WorkOrdersLivePage() {
                     <FilePlus2 className="w-4 h-4 text-[#D92014]" />
                     Issue PDF Certificate with QR Token
                   </h3>
-                  <form onSubmit={handleGeneratePdf} className="flex flex-col sm:flex-row gap-2">
-                    <input required value={docRef} onChange={(e) => setDocRef(e.target.value)} placeholder="Document reference (user-assigned)" className="flex-1 px-3 py-2 text-xs rounded-lg border border-slate-300" />
-                    <Button type="submit" variant="primary" size="sm">Generate PDF</Button>
-                  </form>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={() =>
+                      setDesignerMode({
+                        kind: 'issue',
+                        workOrder: detailOrder,
+                        instrumentName: detailOrder.instrument?.name,
+                        customerName: detailOrder.customer?.name,
+                        calibrationIntervalMonths: detailOrder.instrument?.calibration_interval_months ?? null,
+                      })
+                    }
+                  >
+                    <FilePlus2 className="w-3.5 h-3.5" />
+                    Open Certificate Designer &amp; Issue PDF
+                  </Button>
                   {generatedUrl && (
                     <div className="text-xs bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg p-3">
                       PDF generated and uploaded to Supabase Storage. Verification URL:{' '}
@@ -929,6 +1229,15 @@ export function WorkOrdersLivePage() {
           </div>
         </div>
       )}
+
+      <CertificateDesignerModal
+        mode={designerMode}
+        onClose={() => setDesignerMode(null)}
+        onIssued={(verificationUrl) => {
+          setGeneratedUrl(verificationUrl);
+          if (selectedId) void Promise.all([loadDetails(selectedId), loadList()]);
+        }}
+      />
     </div>
   );
 }
@@ -943,6 +1252,11 @@ export function CertificatesLivePage() {
   const [rows, setRows] = useState<CertificateRecord[]>([]);
   const [loading, setLoading] = useState(isConfigured);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [labelTarget, setLabelTarget] = useState<LabelTarget | null>(null);
+  const [designerMode, setDesignerMode] = useState<CertificateDesignerMode | null>(null);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [revokeReason, setRevokeReason] = useState('');
 
   const load = useCallback(async () => {
     if (!isConfigured || !accessToken) return;
@@ -969,7 +1283,10 @@ export function CertificatesLivePage() {
     const res = await fetch(`/api/certificates/${encodeURIComponent(row.id)}/download`, {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
-    if (!res.ok) return;
+    if (!res.ok) {
+      setError('Failed to download certificate PDF.');
+      return;
+    }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -979,6 +1296,24 @@ export function CertificatesLivePage() {
     URL.revokeObjectURL(url);
   };
 
+  const handleConfirmRevoke = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!revokingId || !revokeReason.trim()) return;
+    setError(null);
+    try {
+      await apiRequest(`/api/certificates/${encodeURIComponent(revokingId)}/revoke`, {
+        method: 'POST',
+        accessToken,
+        body: { reason: revokeReason.trim() },
+      });
+      setRevokingId(null);
+      setRevokeReason('');
+      await load();
+    } catch (err) {
+      setError(formatApiError(err, 'Failed to revoke certificate.'));
+    }
+  };
+
   return (
     <div className="space-y-6 animate-enter-up">
       <div>
@@ -986,6 +1321,31 @@ export function CertificatesLivePage() {
         <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#0B2B48] tracking-tight">Certificates</h1>
         <p className="text-sm text-[#756E62] mt-1">{navItem.description}</p>
       </div>
+
+      {notice && (
+        <div className="text-xs bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg p-3 flex items-center justify-between gap-2">
+          <span>{notice}</span>
+          <button type="button" onClick={() => setNotice(null)} className="text-emerald-700 hover:text-emerald-950"><X className="w-3.5 h-3.5" /></button>
+        </div>
+      )}
+
+      {revokingId && (
+        <form onSubmit={handleConfirmRevoke} className="bg-red-50 border border-red-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center gap-3 text-xs">
+          <span className="font-semibold text-[#B8180E] shrink-0">Revocation reason:</span>
+          <input
+            required
+            value={revokeReason}
+            onChange={(e) => setRevokeReason(e.target.value)}
+            placeholder="State reason for revoking this issued certificate..."
+            className="flex-1 px-3 py-1.5 rounded-lg border border-red-300 bg-white"
+          />
+          <div className="flex gap-2 shrink-0">
+            <Button type="button" variant="secondary" size="sm" onClick={() => { setRevokingId(null); setRevokeReason(''); }}>Cancel</Button>
+            <Button type="submit" variant="danger" size="sm">Confirm Revoke</Button>
+          </div>
+        </form>
+      )}
+
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <DataTable
           data={rows}
@@ -996,37 +1356,84 @@ export function CertificatesLivePage() {
           emptyTitle="No issued certificates yet"
           emptyDescription="Approve a work order via QA and issue its PDF certificate from the Work Orders workspace."
           columns={[
-            { key: 'doc', header: 'Document Ref', render: (r) => <span className="font-mono text-xs font-semibold text-[#0B2B48]">{r.document_reference || r.id.slice(0, 8)}</span> },
+            {
+              key: 'doc',
+              header: 'Document Ref',
+              render: (r) => (
+                <div>
+                  <span className="font-mono text-xs font-semibold text-[#0B2B48]">{r.document_reference || r.id.slice(0, 8)}</span>
+                  <span className="ml-1.5 font-mono text-[10px] text-[#756E62]">Rev {r.revision_number ?? 1}</span>
+                </div>
+              ),
+            },
             { key: 'inst', header: 'Instrument', render: (r) => <span className="text-xs">{r.instrument?.name || '—'}</span> },
             { key: 'cust', header: 'Customer', render: (r) => <span className="text-xs">{r.customer?.name || '—'}</span> },
-            { key: 'hint', header: 'QR Code Hint', render: (r) => <span className="font-mono text-xs text-[#756E62]">{r.verification_code_hint ? `••••${r.verification_code_hint}` : '—'}</span> },
+            {
+              key: 'dates',
+              header: 'Cal / Due',
+              render: (r) => (
+                <div className="font-mono text-[11px] text-[#756E62]">
+                  <div>{r.calibration_date || r.instrument?.last_calibration_date || '—'}</div>
+                  <div className="text-[#0B2B48] font-semibold">{r.due_date || r.instrument?.next_due_date || '—'}</div>
+                </div>
+              ),
+            },
+            { key: 'hint', header: 'QR Hint', render: (r) => <span className="font-mono text-xs text-[#756E62]">{r.verification_code_hint ? `••••${r.verification_code_hint}` : '—'}</span> },
             { key: 'status', header: 'Status', render: (r) => <span className={`text-xs font-semibold capitalize ${r.status === 'revoked' ? 'text-[#D92014]' : 'text-emerald-700'}`}>{r.status}</span> },
             {
               key: 'actions',
               header: 'Actions',
               align: 'right',
               render: (r) => (
-                <div className="inline-flex items-center gap-3">
-                  <button type="button" onClick={() => void handleDownload(r)} className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B2B48] hover:text-[#D92014]">
+                <div className="inline-flex items-center gap-2.5">
+                  <button type="button" onClick={() => void handleDownload(r)} className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B2B48] hover:text-[#D92014] cursor-pointer">
                     <Download className="w-3.5 h-3.5" /> PDF
                   </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLabelTarget({
+                        assetTag: r.instrument?.asset_tag || r.instrument_id.slice(0, 8),
+                        name: r.instrument?.name || 'Instrument',
+                        customerName: r.customer?.name || 'Customer',
+                        certificateNumber: r.document_reference,
+                        serialNumber: r.instrument?.serial_number || null,
+                        lastCalibrationDate: r.calibration_date || r.instrument?.last_calibration_date || null,
+                        nextDueDate: r.due_date || r.instrument?.next_due_date || null,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B2B48] hover:text-[#D92014] cursor-pointer"
+                  >
+                    <QrCode className="w-3.5 h-3.5" /> Label
+                  </button>
                   {canRevoke && r.status === 'issued' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setError(null);
-                        void apiRequest(`/api/certificates/${encodeURIComponent(r.id)}/revoke`, {
-                          method: 'POST',
-                          accessToken,
-                          body: { reason: 'Revoked by QA reviewer' },
-                        })
-                          .then(() => void load())
-                          .catch((err) => setError(formatApiError(err, 'Failed to revoke certificate.')));
-                      }}
-                      className="text-xs font-semibold text-[#D92014] hover:underline cursor-pointer"
-                    >
-                      Revoke
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDesignerMode({
+                            kind: 'revise',
+                            previousCertificateId: r.id,
+                            previousReference: r.document_reference || r.id.slice(0, 8),
+                            instrumentName: r.instrument?.name,
+                            customerName: r.customer?.name,
+                          })
+                        }
+                        className="text-xs font-semibold text-[#0B2B48] hover:text-[#D92014] cursor-pointer"
+                      >
+                        Revise
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRevokingId(r.id);
+                          setRevokeReason('');
+                        }}
+                        className="text-xs font-semibold text-[#D92014] hover:underline cursor-pointer"
+                      >
+                        Revoke
+                      </button>
+                    </>
                   )}
                 </div>
               ),
@@ -1034,6 +1441,16 @@ export function CertificatesLivePage() {
           ]}
         />
       </div>
+
+      <CalibrationLabelModal target={labelTarget} onClose={() => setLabelTarget(null)} />
+      <CertificateDesignerModal
+        mode={designerMode}
+        onClose={() => setDesignerMode(null)}
+        onIssued={(verificationUrl, certRef) => {
+          setNotice(`Revised certificate ${certRef} issued. Verification URL: ${verificationUrl}`);
+          void load();
+        }}
+      />
     </div>
   );
 }

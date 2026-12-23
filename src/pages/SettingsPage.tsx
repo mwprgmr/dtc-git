@@ -1,9 +1,9 @@
-import { useState } from 'react';
-import { CheckCircle2, Database, KeyRound, Lock, RefreshCw, Terminal, XCircle } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Building2, CheckCircle2, Database, KeyRound, Lock, RefreshCw, Save, Terminal, XCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { apiRequest } from '../lib/api';
+import { apiRequest, formatApiError } from '../lib/api';
 import { ROLE_PERMISSIONS_SUMMARY, ALL_ROLES } from '../config/navigation';
-import type { SupabaseHealthStatus } from '../types/database';
+import type { LabSettingsRecord, SupabaseHealthStatus } from '../types/database';
 import { Button } from '../components/ui/Button';
 
 function StatusLine({ ok, label, detail }: { ok: boolean; label: string; detail: string }) {
@@ -23,9 +23,83 @@ function StatusLine({ ok, label, detail }: { ok: boolean; label: string; detail:
 }
 
 export function SettingsPage() {
-  const { isConfigured, serverStatus } = useAuth();
+  const { isConfigured, serverStatus, accessToken, effectiveRole } = useAuth();
+  const canEditLabSettings = effectiveRole === 'Admin' || effectiveRole === 'Manager';
   const [health, setHealth] = useState<SupabaseHealthStatus | null>(null);
   const [checking, setChecking] = useState(false);
+
+  const [labForm, setLabForm] = useState<Partial<LabSettingsRecord>>({
+    company_name: 'Dorar Tammam Contracting EST',
+    lab_division: 'Calibration Laboratory',
+    address: 'Riyadh, Saudi Arabia',
+    phone: '',
+    email: '',
+    website: '',
+    work_order_prefix: 'WO',
+    work_order_next_seq: 1,
+    certificate_prefix: 'DTC-CAL',
+    certificate_next_seq: 1,
+    default_coverage_factor: 2,
+    default_guardband_percent: 0,
+    default_signatory_name: '',
+    default_signatory_title: 'Quality Assurance Reviewer',
+    uncertainty_statement_template: '',
+    certificate_disclaimer: '',
+  });
+  const [labLoading, setLabLoading] = useState(false);
+  const [labSaving, setLabSaving] = useState(false);
+  const [labMsg, setLabMsg] = useState<string | null>(null);
+  const [labErr, setLabErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isConfigured || !accessToken || !canEditLabSettings) return;
+    setLabLoading(true);
+    setLabErr(null);
+    apiRequest<{ settings: LabSettingsRecord | null }>('/api/lab-settings', { accessToken })
+      .then((res) => {
+        if (res.settings) setLabForm(res.settings);
+      })
+      .catch((err) => setLabErr(formatApiError(err, 'Unable to load laboratory settings.')))
+      .finally(() => setLabLoading(false));
+  }, [accessToken, canEditLabSettings, isConfigured]);
+
+  const handleSaveLabSettings = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!accessToken) return;
+    setLabSaving(true);
+    setLabErr(null);
+    setLabMsg(null);
+    try {
+      const res = await apiRequest<{ settings: LabSettingsRecord }>('/api/lab-settings', {
+        method: 'PATCH',
+        accessToken,
+        body: {
+          company_name: labForm.company_name,
+          lab_division: labForm.lab_division,
+          address: labForm.address,
+          phone: labForm.phone || null,
+          email: labForm.email || null,
+          website: labForm.website || null,
+          work_order_prefix: labForm.work_order_prefix,
+          work_order_next_seq: Number(labForm.work_order_next_seq) || 1,
+          certificate_prefix: labForm.certificate_prefix,
+          certificate_next_seq: Number(labForm.certificate_next_seq) || 1,
+          default_coverage_factor: Number(labForm.default_coverage_factor) || 2,
+          default_guardband_percent: Number(labForm.default_guardband_percent) || 0,
+          default_signatory_name: labForm.default_signatory_name || null,
+          default_signatory_title: labForm.default_signatory_title || null,
+          uncertainty_statement_template: labForm.uncertainty_statement_template || '',
+          certificate_disclaimer: labForm.certificate_disclaimer || '',
+        },
+      });
+      setLabForm(res.settings);
+      setLabMsg('Laboratory profile and numbering sequences saved.');
+    } catch (err) {
+      setLabErr(formatApiError(err, 'Failed to save laboratory settings.'));
+    } finally {
+      setLabSaving(false);
+    }
+  };
 
   const runHealthCheck = async () => {
     setChecking(true);
@@ -152,6 +226,96 @@ SUPABASE_SERVICE_ROLE_KEY=<service-role-secret>`}
         </div>
       </div>
 
+      {canEditLabSettings && (
+        <form onSubmit={handleSaveLabSettings} className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-[#D92014]" />
+              <h2 className="font-display text-base font-bold text-[#0B2B48]">
+                Laboratory Profile &amp; Numbering Sequences
+              </h2>
+            </div>
+            <Button type="submit" variant="navy" size="sm" disabled={labSaving || !isConfigured || labLoading}>
+              <Save className="w-3.5 h-3.5" />
+              {labSaving ? 'Saving...' : 'Save Settings'}
+            </Button>
+          </div>
+          {!isConfigured && (
+            <p className="text-xs text-[#756E62]">
+              Connect Supabase environment variables and run migrations to persist laboratory settings.
+            </p>
+          )}
+          {labErr && <div className="text-xs bg-red-50 border border-red-200 text-[#B8180E] rounded-lg p-2.5">{labErr}</div>}
+          {labMsg && <div className="text-xs bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg p-2.5">{labMsg}</div>}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+            <label className="space-y-1">
+              <span className="font-semibold text-[#756E62]">Company Name</span>
+              <input value={labForm.company_name || ''} onChange={(e) => setLabForm((p) => ({ ...p, company_name: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-slate-300" />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold text-[#756E62]">Laboratory Division</span>
+              <input value={labForm.lab_division || ''} onChange={(e) => setLabForm((p) => ({ ...p, lab_division: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-slate-300" />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold text-[#756E62]">Address</span>
+              <input value={labForm.address || ''} onChange={(e) => setLabForm((p) => ({ ...p, address: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-slate-300" />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold text-[#756E62]">Phone</span>
+              <input value={labForm.phone || ''} onChange={(e) => setLabForm((p) => ({ ...p, phone: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-slate-300" />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold text-[#756E62]">Email</span>
+              <input type="email" value={labForm.email || ''} onChange={(e) => setLabForm((p) => ({ ...p, email: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-slate-300" />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold text-[#756E62]">Website</span>
+              <input value={labForm.website || ''} onChange={(e) => setLabForm((p) => ({ ...p, website: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-slate-300" />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold text-[#756E62]">Work Order Prefix</span>
+              <input value={labForm.work_order_prefix || ''} onChange={(e) => setLabForm((p) => ({ ...p, work_order_prefix: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-slate-300 font-mono" />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold text-[#756E62]">Next Work Order Seq</span>
+              <input type="number" min={1} value={labForm.work_order_next_seq ?? 1} onChange={(e) => setLabForm((p) => ({ ...p, work_order_next_seq: Number(e.target.value) }))} className="w-full px-3 py-1.5 rounded border border-slate-300 font-mono" />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold text-[#756E62]">Certificate Prefix</span>
+              <input value={labForm.certificate_prefix || ''} onChange={(e) => setLabForm((p) => ({ ...p, certificate_prefix: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-slate-300 font-mono" />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold text-[#756E62]">Next Certificate Seq</span>
+              <input type="number" min={1} value={labForm.certificate_next_seq ?? 1} onChange={(e) => setLabForm((p) => ({ ...p, certificate_next_seq: Number(e.target.value) }))} className="w-full px-3 py-1.5 rounded border border-slate-300 font-mono" />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold text-[#756E62]">Default Coverage Factor (k)</span>
+              <input type="number" step="0.01" min={0.1} max={10} value={labForm.default_coverage_factor ?? 2} onChange={(e) => setLabForm((p) => ({ ...p, default_coverage_factor: Number(e.target.value) }))} className="w-full px-3 py-1.5 rounded border border-slate-300 font-mono" />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold text-[#756E62]">Default Guardband (%)</span>
+              <input type="number" step="0.1" min={0} max={99} value={labForm.default_guardband_percent ?? 0} onChange={(e) => setLabForm((p) => ({ ...p, default_guardband_percent: Number(e.target.value) }))} className="w-full px-3 py-1.5 rounded border border-slate-300 font-mono" />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold text-[#756E62]">Default Signatory Name</span>
+              <input value={labForm.default_signatory_name || ''} onChange={(e) => setLabForm((p) => ({ ...p, default_signatory_name: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-slate-300" />
+            </label>
+            <label className="space-y-1 sm:col-span-2">
+              <span className="font-semibold text-[#756E62]">Default Signatory Title</span>
+              <input value={labForm.default_signatory_title || ''} onChange={(e) => setLabForm((p) => ({ ...p, default_signatory_title: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-slate-300" />
+            </label>
+            <label className="space-y-1 sm:col-span-3">
+              <span className="font-semibold text-[#756E62]">Uncertainty Statement Template</span>
+              <textarea rows={2} value={labForm.uncertainty_statement_template || ''} onChange={(e) => setLabForm((p) => ({ ...p, uncertainty_statement_template: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-slate-300" />
+            </label>
+            <label className="space-y-1 sm:col-span-3">
+              <span className="font-semibold text-[#756E62]">Certificate Disclaimer / Scope Note</span>
+              <textarea rows={2} value={labForm.certificate_disclaimer || ''} onChange={(e) => setLabForm((p) => ({ ...p, certificate_disclaimer: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-slate-300" />
+            </label>
+          </div>
+        </form>
+      )}
+
       <div className="bg-white border border-slate-200 rounded-xl p-5">
         <div className="flex items-center gap-2 mb-3">
           <Terminal className="w-4 h-4 text-[#D92014]" />
@@ -160,22 +324,21 @@ SUPABASE_SERVICE_ROLE_KEY=<service-role-secret>`}
           </h2>
         </div>
         <ol className="text-xs text-slate-700 space-y-2 list-decimal list-inside leading-relaxed">
-          <li>Create a PostgreSQL project in the Supabase Dashboard.</li>
+          <li>Create or connect your PostgreSQL project in the Supabase Dashboard.</li>
           <li>
-            Apply{' '}
-            <code className="font-mono text-[11px] bg-[#F3F1ED] text-[#0B2B48] px-1 py-0.5 rounded">
-              supabase/migrations/20261222000001_initial_foundation.sql
-            </code>{' '}
-            using the Supabase CLI (<code className="font-mono text-[11px]">supabase db push</code>)
-            or the SQL Editor.
+            Apply these 4 migrations in order via Supabase CLI (<code className="font-mono text-[11px]">supabase db push</code>) or SQL Editor:
+            <ul className="mt-1.5 ml-6 space-y-1 list-disc font-mono text-[11px] text-[#0B2B48]">
+              <li>supabase/migrations/20261222000001_initial_foundation.sql</li>
+              <li>supabase/migrations/20261222000002_audit_hardening_and_modules.sql</li>
+              <li>supabase/migrations/20261222000003_admin_rbac_and_qa_integrity.sql</li>
+              <li>supabase/migrations/20261223000001_enterprise_lab_workflow.sql</li>
+            </ul>
           </li>
           <li>
-            Enable Email authentication in Supabase Authentication settings and register your first
-            user account.
+            Enable Email authentication in Supabase Authentication settings and register your first user account.
           </li>
           <li>
-            Promote the first user to <code className="font-mono text-[11px]">Admin</code> in the
-            SQL Editor by updating <code className="font-mono text-[11px]">public.profiles</code>.
+            Promote the first user to <code className="font-mono text-[11px]">Admin</code> in the SQL Editor by updating <code className="font-mono text-[11px]">public.profiles</code>.
           </li>
         </ol>
       </div>

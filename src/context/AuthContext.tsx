@@ -20,8 +20,6 @@ interface AuthContextValue {
   isLoading: boolean;
   authError: string | null;
   isConfigured: boolean;
-  isLayoutPreview: boolean;
-  previewRole: UserRole;
   serverStatus: ServerConfigStatus | null;
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
   signUp: (
@@ -32,9 +30,6 @@ interface AuthContextValue {
   sendPasswordReset: (email: string) => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
-  enterLayoutPreview: (role?: UserRole) => void;
-  exitLayoutPreview: () => void;
-  setPreviewRole: (role: UserRole) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -45,10 +40,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState<boolean>(isSupabaseConfigured);
   const [authError, setAuthError] = useState<string | null>(null);
   const [serverStatus, setServerStatus] = useState<ServerConfigStatus | null>(null);
-
-  // Layout preview is strictly unavailable when real Supabase credentials are configured.
-  const [isLayoutPreview, setIsLayoutPreview] = useState<boolean>(false);
-  const [previewRole, setPreviewRoleState] = useState<UserRole>('Admin');
 
   useEffect(() => {
     let active = true;
@@ -148,7 +139,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) {
       return { error: error.message };
     }
-    setIsLayoutPreview(false);
     return { error: null };
   }, []);
 
@@ -193,7 +183,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     setSession(null);
     setProfile(null);
-    setIsLayoutPreview(false);
     setAuthError(null);
   }, []);
 
@@ -203,26 +192,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [session, loadProfile]);
 
-  const enterLayoutPreview = useCallback((role: UserRole = 'Admin') => {
-    if (isSupabaseConfigured) return;
-    setPreviewRoleState(role);
-    setIsLayoutPreview(true);
-  }, []);
-
-  const exitLayoutPreview = useCallback(() => {
-    setIsLayoutPreview(false);
-  }, []);
-
-  const setPreviewRole = useCallback((role: UserRole) => {
-    if (isSupabaseConfigured) return;
-    setPreviewRoleState(role);
-  }, []);
-
   const effectiveRole: UserRole | null = useMemo(() => {
-    if (isSupabaseConfigured) return profile?.role ?? null;
-    if (isLayoutPreview) return previewRole;
-    return null;
-  }, [profile, isLayoutPreview, previewRole]);
+    return isSupabaseConfigured ? (profile?.role ?? null) : null;
+  }, [profile]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -233,17 +205,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLoading,
       authError,
       isConfigured: isSupabaseConfigured,
-      isLayoutPreview: !isSupabaseConfigured && isLayoutPreview,
-      previewRole,
       serverStatus,
       signIn,
       signUp,
       sendPasswordReset,
       signOut,
       refreshProfile,
-      enterLayoutPreview,
-      exitLayoutPreview,
-      setPreviewRole,
     }),
     [
       session,
@@ -251,17 +218,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       effectiveRole,
       isLoading,
       authError,
-      isLayoutPreview,
-      previewRole,
       serverStatus,
       signIn,
       signUp,
       sendPasswordReset,
       signOut,
       refreshProfile,
-      enterLayoutPreview,
-      exitLayoutPreview,
-      setPreviewRole,
     ]
   );
 

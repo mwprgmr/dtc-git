@@ -20,6 +20,30 @@ export type CertificateStatus = 'draft' | 'pending_qa' | 'approved' | 'issued' |
 
 export type QaDecision = 'approved' | 'rejected';
 
+export type ToleranceMode =
+  | 'none'
+  | 'absolute'
+  | 'percent_reading'
+  | 'percent_fs'
+  | 'explicit_range';
+
+export type PointDirection = 'single' | 'up' | 'down';
+
+export type AcceptanceResult = 'unrated' | 'pass' | 'fail' | 'marginal';
+
+export type UncertaintyType = 'A' | 'B';
+
+export type UncertaintyDistribution =
+  | 'normal'
+  | 'rectangular'
+  | 'triangular'
+  | 'u_shaped'
+  | 'custom';
+
+export type OotStatus = 'open' | 'under_review' | 'closed';
+
+export type OotSeverity = 'minor' | 'major' | 'critical';
+
 export interface UserProfile {
   id: string;
   email: string;
@@ -30,6 +54,27 @@ export interface UserProfile {
   customer_id: string | null;
   is_active: boolean;
   created_at?: string;
+  updated_at?: string;
+}
+
+export interface LabSettingsRecord {
+  id: number;
+  company_name: string;
+  lab_division: string;
+  address: string;
+  phone: string | null;
+  email: string | null;
+  website: string | null;
+  work_order_prefix: string;
+  work_order_next_seq: number;
+  certificate_prefix: string;
+  certificate_next_seq: number;
+  default_coverage_factor: number;
+  default_guardband_percent: number;
+  certificate_disclaimer: string;
+  uncertainty_statement_template: string;
+  default_signatory_name: string | null;
+  default_signatory_title: string | null;
   updated_at?: string;
 }
 
@@ -55,6 +100,13 @@ export interface InstrumentRecord {
   model: string | null;
   serial_number: string | null;
   category: string | null;
+  measurement_range?: string | null;
+  accuracy_class?: string | null;
+  resolution?: string | null;
+  unit_of_measure?: string | null;
+  procedure_reference?: string | null;
+  department?: string | null;
+  recall_status?: string | null;
   location: string | null;
   calibration_interval_months: number | null;
   last_calibration_date: string | null;
@@ -65,22 +117,96 @@ export interface InstrumentRecord {
   customer?: { name: string } | null;
 }
 
+export interface CalibrationFunctionRecord {
+  id: string;
+  work_order_id: string;
+  name: string;
+  unit: string;
+  range_min: number | null;
+  range_max: number | null;
+  full_scale_value: number | null;
+  tolerance_mode: ToleranceMode;
+  tolerance_value: number | null;
+  tolerance_percent: number | null;
+  guardband_percent: number;
+  sort_order: number;
+  notes: string | null;
+  created_at?: string;
+}
+
 export interface CalibrationMeasurement {
   id: string;
   work_order_id: string;
+  function_id?: string | null;
+  point_index?: number;
+  direction?: PointDirection;
   reference_standard_id: string | null;
   parameter_name: string;
   unit: string;
   nominal_value: string | null;
   reference_value: string | null;
   indicated_value: string | null;
+  as_found_indicated?: string | null;
+  as_left_indicated?: string | null;
+  error_as_found?: number | null;
+  correction_as_found?: number | null;
+  deviation_as_found?: number | null;
+  error_as_left?: number | null;
+  correction_as_left?: number | null;
+  deviation_as_left?: number | null;
+  lower_limit?: number | null;
+  upper_limit?: number | null;
+  pass_fail_as_found?: AcceptanceResult;
+  pass_fail_as_left?: AcceptanceResult;
+  expanded_uncertainty?: number | null;
+  coverage_factor?: number | null;
   notes: string | null;
   recorded_by: string | null;
   recorded_at: string;
   reference_standard?: { name: string; asset_tag: string | null } | null;
 }
 
-export type OotStatus = 'open' | 'under_review' | 'closed';
+export interface UncertaintyContributorRecord {
+  id: string;
+  work_order_id: string;
+  function_id: string | null;
+  source_name: string;
+  uncertainty_type: UncertaintyType;
+  distribution: UncertaintyDistribution;
+  half_width_value: number;
+  divisor: number;
+  sensitivity_coeff: number;
+  degrees_of_freedom: number | null;
+  unit: string;
+  standard_uncertainty: number | null;
+  contribution_sq: number | null;
+  notes: string | null;
+  created_at?: string;
+}
+
+export interface CalibrationAttachmentRecord {
+  id: string;
+  work_order_id: string;
+  file_name: string;
+  mime_type: string;
+  file_size_bytes: number;
+  storage_bucket: string;
+  storage_path: string;
+  category: string;
+  uploaded_by: string | null;
+  created_at: string;
+}
+
+export interface WorkOrderReferenceStandardLink {
+  id: string;
+  work_order_id: string;
+  reference_standard_id: string;
+  certificate_number_snapshot: string | null;
+  due_date_snapshot: string | null;
+  traceability_snapshot: string | null;
+  linked_at: string;
+  reference_standard?: ReferenceStandardRecord | null;
+}
 
 export interface QaReviewRecord {
   id: string;
@@ -100,6 +226,13 @@ export interface OotEventRecord {
   instrument_id: string;
   description: string;
   impact_notes: string | null;
+  severity?: OotSeverity;
+  root_cause?: string | null;
+  corrective_action?: string | null;
+  preventive_action?: string | null;
+  assigned_to?: string | null;
+  due_date?: string | null;
+  as_found_summary?: string | null;
   status: OotStatus;
   reported_by: string | null;
   resolved_by: string | null;
@@ -108,6 +241,23 @@ export interface OotEventRecord {
   updated_at: string;
   instrument?: { name: string; asset_tag: string | null } | null;
   work_order?: { reference_code: string | null } | null;
+  assignee?: { full_name: string } | null;
+}
+
+export interface CertificateLayoutConfig {
+  showLogo?: boolean;
+  showEnvironmental?: boolean;
+  showReferenceStandards?: boolean;
+  showAsFound?: boolean;
+  showAsLeft?: boolean;
+  showUncertainty?: boolean;
+  showUncertaintyBudget?: boolean;
+  showSignatures?: boolean;
+  showQrVerification?: boolean;
+  headerTitle?: string;
+  headerSubtitle?: string;
+  uncertaintyStatement?: string;
+  disclaimer?: string;
 }
 
 export interface CertificateRecord {
@@ -118,6 +268,12 @@ export interface CertificateRecord {
   document_reference: string | null;
   previous_certificate_id?: string | null;
   revision_number?: number;
+  revision_reason?: string | null;
+  calibration_date?: string | null;
+  due_date?: string | null;
+  authorized_signatory_name?: string | null;
+  authorized_signatory_title?: string | null;
+  layout_config?: CertificateLayoutConfig;
   storage_bucket: string;
   storage_path: string | null;
   verification_code_hint: string | null;
@@ -130,7 +286,7 @@ export interface CertificateRecord {
   revocation_reason: string | null;
   created_at: string;
   customer?: { name: string } | null;
-  instrument?: { name: string; asset_tag: string | null } | null;
+  instrument?: { name: string; asset_tag: string | null; serial_number?: string | null; last_calibration_date?: string | null; next_due_date?: string | null } | null;
   work_order?: { reference_code: string | null } | null;
 }
 
@@ -142,6 +298,12 @@ export interface ReferenceStandardRecord {
   model: string | null;
   serial_number: string | null;
   category: string | null;
+  certificate_number?: string | null;
+  traceability_source?: string | null;
+  calibration_date?: string | null;
+  measurement_range?: string | null;
+  accuracy_spec?: string | null;
+  uncertainty_statement?: string | null;
   next_due_date: string | null;
   status: InstrumentStatus;
   notes: string | null;
@@ -180,14 +342,39 @@ export interface RecentWorkOrder {
   priority: RecordPriority;
   scheduled_date: string | null;
   due_date: string | null;
+  calibration_date?: string | null;
+  received_at?: string | null;
+  received_condition?: string | null;
+  procedure_reference?: string | null;
+  environmental_temp_c?: number | null;
+  environmental_rh_pct?: number | null;
+  environmental_pressure_hpa?: number | null;
+  environmental_notes?: string | null;
+  as_found_status?: AcceptanceResult;
+  as_left_status?: AcceptanceResult;
+  adjustment_performed?: boolean;
+  adjustment_notes?: string | null;
+  technician_notes?: string | null;
+  coverage_factor_k?: number | null;
   completed_at?: string | null;
   scope_notes?: string | null;
   customer_id?: string;
   instrument_id?: string;
   assigned_technician_id?: string | null;
   created_at: string;
-  customer: { name: string } | null;
-  instrument: { name: string; asset_tag: string | null; serial_number?: string | null } | null;
+  customer: { name: string; address?: string | null; city?: string | null; contact_person?: string | null } | null;
+  instrument: {
+    name: string;
+    asset_tag: string | null;
+    serial_number?: string | null;
+    manufacturer?: string | null;
+    model?: string | null;
+    measurement_range?: string | null;
+    accuracy_class?: string | null;
+    resolution?: string | null;
+    location?: string | null;
+    calibration_interval_months?: number | null;
+  } | null;
   assigned_technician: { full_name: string } | null;
 }
 

@@ -9,7 +9,8 @@ import {
   type AuthenticatedRequest,
 } from '../middleware/auth.ts';
 import { recordAuditLog } from '../utils/audit.ts';
-import { generateCertificatePdf } from '../utils/pdfCertificate.ts';
+import { generateCertificatePdf, type CertificatePdfLayout } from '../utils/pdfCertificate.ts';
+import { calculateNextDueDate, calculateUncertaintyBudget } from '../../src/lib/metrology.ts';
 
 export const operationsRouter = Router();
 
@@ -244,6 +245,13 @@ const instrumentSchema = z.object({
   model: z.string().trim().max(120).optional().nullable(),
   serial_number: z.string().trim().max(120).optional().nullable(),
   category: z.string().trim().max(80).optional().nullable(),
+  measurement_range: z.string().trim().max(120).optional().nullable(),
+  accuracy_class: z.string().trim().max(120).optional().nullable(),
+  resolution: z.string().trim().max(80).optional().nullable(),
+  unit_of_measure: z.string().trim().max(40).optional().nullable(),
+  procedure_reference: z.string().trim().max(120).optional().nullable(),
+  department: z.string().trim().max(80).optional().nullable(),
+  recall_status: z.string().trim().max(40).optional().nullable(),
   location: z.string().trim().max(120).optional().nullable(),
   calibration_interval_months: z.coerce.number().int().min(1).max(120).optional().nullable(),
   last_calibration_date: z.string().date().optional().nullable().or(z.literal('')),
@@ -255,13 +263,11 @@ const instrumentSchema = z.object({
 operationsRouter.get('/instruments', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const { data, error } = await req.supabaseClient!
     .from('instruments')
-    .select(
-      'id, customer_id, asset_tag, name, manufacturer, model, serial_number, category, location, calibration_interval_months, last_calibration_date, next_due_date, status, notes, created_at, customer:customers(name)'
-    )
+    .select('*, customer:customers(name)')
     .order('created_at', { ascending: false });
 
   if (error) {
-    res.status(500).json({ error: 'Failed to load instruments.' });
+    res.status(500).json({ error: error.message || 'Failed to load instruments.', code: error.code });
     return;
   }
   res.json({ instruments: data || [] });
@@ -278,10 +284,16 @@ operationsRouter.post(
       return;
     }
 
+    const lastCal = parsed.data.last_calibration_date || null;
+    const computedDue =
+      parsed.data.next_due_date ||
+      calculateNextDueDate(lastCal, parsed.data.calibration_interval_months) ||
+      null;
+
     const payload = {
       ...parsed.data,
-      last_calibration_date: parsed.data.last_calibration_date || null,
-      next_due_date: parsed.data.next_due_date || null,
+      last_calibration_date: lastCal,
+      next_due_date: computedDue,
       created_by: req.userProfile!.id,
     };
 
@@ -410,6 +422,12 @@ const standardSchema = z.object({
   model: z.string().trim().max(120).optional().nullable(),
   serial_number: z.string().trim().max(120).optional().nullable(),
   category: z.string().trim().max(80).optional().nullable(),
+  certificate_number: z.string().trim().max(100).optional().nullable(),
+  traceability_source: z.string().trim().max(160).optional().nullable(),
+  calibration_date: z.string().date().optional().nullable().or(z.literal('')),
+  measurement_range: z.string().trim().max(120).optional().nullable(),
+  accuracy_spec: z.string().trim().max(160).optional().nullable(),
+  uncertainty_statement: z.string().trim().max(400).optional().nullable(),
   next_due_date: z.string().date().optional().nullable().or(z.literal('')),
   status: z.enum(['active', 'in_calibration', 'out_of_service', 'retired']).optional(),
   notes: z.string().trim().max(1000).optional().nullable(),
@@ -448,6 +466,7 @@ operationsRouter.post(
       .from('reference_standards')
       .insert({
         ...parsed.data,
+        calibration_date: parsed.data.calibration_date || null,
         next_due_date: parsed.data.next_due_date || null,
         created_by: req.userProfile!.id,
       })
@@ -484,6 +503,7 @@ operationsRouter.patch(
     }
 
     const updateData: Record<string, unknown> = { ...parsed.data };
+    if (updateData.calibration_date === '') updateData.calibration_date = null;
     if (updateData.next_due_date === '') updateData.next_due_date = null;
 
     const { data, error } = await req.supabaseClient!
@@ -562,6 +582,9 @@ const workOrderCreateSchema = z.object({
   priority: z.enum(['low', 'normal', 'high', 'urgent']).default('normal'),
   scheduled_date: z.string().date().optional().nullable().or(z.literal('')),
   due_date: z.string().date().optional().nullable().or(z.literal('')),
+  received_at: z.string().optional().nullable().or(z.literal('')),
+  received_condition: z.string().trim().max(400).optional().nullable(),
+  procedure_reference: z.string().trim().max(160).optional().nullable(),
   scope_notes: z.string().trim().max(1000).optional().nullable(),
 });
 
@@ -635,6 +658,10 @@ operationsRouter.post(
         status,
         scheduled_date: parsed.data.scheduled_date || null,
         due_date: parsed.data.due_date || null,
+        received_at: parsed.data.received_at || null,
+        received_condition: parsed.data.received_condition || null,
+        procedure_reference: parsed.data.procedure_reference || null,
+        received_by: parsed.data.received_at ? req.userProfile!.id : null,
         scope_notes: parsed.data.scope_notes || null,
         created_by: req.userProfile!.id,
       })
@@ -1121,17 +1148,19 @@ operationsRouter.get('/certificates', requireAuth, async (req: AuthenticatedRequ
     .select(
       `
       id, work_order_id, instrument_id, customer_id, document_reference,
-      storage_bucket, storage_path, verification_code_hint, qr_enabled,
+      previous_certificate_id, revision_number, revision_reason,
+      calibration_date, due_date, authorized_signatory_name, authorized_signatory_title,
+      layout_config, storage_bucket, storage_path, verification_code_hint, qr_enabled,
       status, qa_approved_by, qa_approved_at, issued_at, revoked_at, revocation_reason, created_at,
       customer:customers(name),
-      instrument:instruments(name, asset_tag),
+      instrument:instruments(name, asset_tag, serial_number, last_calibration_date, next_due_date),
       work_order:work_orders(reference_code)
     `
     )
     .order('created_at', { ascending: false });
 
   if (error) {
-    res.status(500).json({ error: 'Failed to load certificates.' });
+    res.status(500).json({ error: error.message || 'Failed to load certificates.', code: error.code });
     return;
   }
   res.json({ certificates: data || [] });
@@ -1146,6 +1175,11 @@ operationsRouter.post(
       .object({
         work_order_id: z.string().uuid(),
         document_reference: z.string().trim().min(2).max(80),
+        calibration_date: z.string().date().optional().nullable().or(z.literal('')),
+        due_date: z.string().date().optional().nullable().or(z.literal('')),
+        authorized_signatory_name: z.string().trim().max(120).optional().nullable(),
+        authorized_signatory_title: z.string().trim().max(120).optional().nullable(),
+        layout_config: z.record(z.string(), z.unknown()).optional(),
       })
       .safeParse(req.body);
 
@@ -1155,19 +1189,40 @@ operationsRouter.post(
     }
 
     const client = req.supabaseClient!;
-    const { data: wo, error: woErr } = await client
-      .from('work_orders')
-      .select(
+    const [woRes, settingsRes, fnRes, measRes, stdLinkRes, uncRes] = await Promise.all([
+      client
+        .from('work_orders')
+        .select(
+          `
+          *,
+          customer:customers(name, address, city, contact_person),
+          instrument:instruments(*),
+          assigned_technician:profiles!work_orders_assigned_technician_id_fkey(full_name)
         `
-        id, reference_code, status, customer_id, instrument_id,
-        customer:customers(name),
-        instrument:instruments(name, asset_tag, serial_number, manufacturer, model)
-      `
-      )
-      .eq('id', parsed.data.work_order_id)
-      .single();
+        )
+        .eq('id', parsed.data.work_order_id)
+        .single(),
+      client.from('lab_settings').select('*').eq('id', 1).maybeSingle(),
+      client.from('calibration_functions').select('id, name').eq('work_order_id', parsed.data.work_order_id),
+      client
+        .from('calibration_measurements')
+        .select('*')
+        .eq('work_order_id', parsed.data.work_order_id)
+        .order('point_index', { ascending: true })
+        .order('recorded_at', { ascending: true }),
+      client
+        .from('work_order_reference_standards')
+        .select('certificate_number_snapshot, due_date_snapshot, traceability_snapshot, reference_standard:reference_standards(name, asset_tag, serial_number, certificate_number, traceability_source, next_due_date)')
+        .eq('work_order_id', parsed.data.work_order_id),
+      client
+        .from('calibration_uncertainty_budgets')
+        .select('*')
+        .eq('work_order_id', parsed.data.work_order_id)
+        .order('created_at', { ascending: true }),
+    ]);
 
-    if (woErr || !wo) {
+    const wo = woRes.data;
+    if (woRes.error || !wo) {
       res.status(404).json({ error: 'Work order not found.' });
       return;
     }
@@ -1178,52 +1233,117 @@ operationsRouter.post(
       return;
     }
 
-    const { data: measurements } = await client
-      .from('calibration_measurements')
-      .select('parameter_name, unit, nominal_value, reference_value, indicated_value, notes')
-      .eq('work_order_id', wo.id)
-      .order('recorded_at', { ascending: true });
-
-    // Generate cryptographically random verification token; store ONLY SHA-256 hash
     const rawToken = crypto.randomBytes(32).toString('hex');
     const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
     const codeHint = rawToken.slice(-6).toUpperCase();
-
     const appBase = (process.env.APP_URL || '').replace(/\/$/, '') || `${req.protocol}://${req.get('host')}`;
     const verificationUrl = `${appBase}/verify/${rawToken}`;
     const issuedAt = new Date().toISOString();
 
-    const customerObj = wo.customer as unknown as { name?: string } | null;
-    const instrumentObj = wo.instrument as unknown as {
-      name?: string;
-      asset_tag?: string | null;
-      serial_number?: string | null;
-      manufacturer?: string | null;
-      model?: string | null;
-    } | null;
+    const settings = settingsRes.data;
+    const customerObj = wo.customer as unknown as { name?: string; address?: string | null; city?: string | null; contact_person?: string | null } | null;
+    const instObj = wo.instrument as unknown as Record<string, unknown> | null;
+    const techObj = wo.assigned_technician as unknown as { full_name?: string } | null;
+
+    const calDate = parsed.data.calibration_date || wo.calibration_date || issuedAt.slice(0, 10);
+    const dueDate =
+      parsed.data.due_date ||
+      calculateNextDueDate(calDate, (instObj?.calibration_interval_months as number | null) ?? null) ||
+      wo.due_date ||
+      null;
+
+    const fnNameMap = new Map<string, string>();
+    for (const f of fnRes.data || []) fnNameMap.set(f.id as string, f.name as string);
+
+    const k = Number(wo.coverage_factor_k ?? settings?.default_coverage_factor ?? 2);
+    const uncSummary = calculateUncertaintyBudget(
+      (uncRes.data || []).map((u) => ({
+        source_name: u.source_name,
+        uncertainty_type: u.uncertainty_type,
+        distribution: u.distribution,
+        half_width_value: Number(u.half_width_value),
+        divisor: Number(u.divisor),
+        sensitivity_coeff: Number(u.sensitivity_coeff),
+        degrees_of_freedom: u.degrees_of_freedom !== null ? Number(u.degrees_of_freedom) : null,
+      })),
+      k
+    );
+
+    const signatoryName = parsed.data.authorized_signatory_name || settings?.default_signatory_name || req.userProfile!.full_name || req.userProfile!.email;
+    const signatoryTitle = parsed.data.authorized_signatory_title || settings?.default_signatory_title || 'Quality Assurance Reviewer';
+    const layoutConfig = (parsed.data.layout_config || {}) as CertificatePdfLayout;
 
     const pdfBytes = await generateCertificatePdf({
       documentReference: parsed.data.document_reference,
+      revisionNumber: 1,
       workOrderReference: wo.reference_code || wo.id.slice(0, 8),
+      companyName: settings?.company_name,
+      labDivision: settings?.lab_division,
+      labAddress: settings?.address,
+      labContact: [settings?.phone, settings?.email].filter(Boolean).join(' | '),
       customerName: customerObj?.name || 'Customer',
-      instrumentName: instrumentObj?.name || 'Instrument',
-      assetTag: instrumentObj?.asset_tag || '',
-      serialNumber: instrumentObj?.serial_number || '',
-      manufacturer: instrumentObj?.manufacturer || '',
-      model: instrumentObj?.model || '',
+      customerAddress: [customerObj?.address, customerObj?.city].filter(Boolean).join(', ') || null,
+      customerContact: customerObj?.contact_person || null,
+      instrumentName: String(instObj?.name || 'Instrument'),
+      assetTag: String(instObj?.asset_tag || ''),
+      serialNumber: String(instObj?.serial_number || ''),
+      manufacturer: String(instObj?.manufacturer || ''),
+      model: String(instObj?.model || ''),
+      measurementRange: (instObj?.measurement_range as string | null) || null,
+      accuracyClass: (instObj?.accuracy_class as string | null) || null,
+      resolution: (instObj?.resolution as string | null) || null,
+      location: (instObj?.location as string | null) || null,
+      procedureReference: wo.procedure_reference || (instObj?.procedure_reference as string | null) || null,
+      calibrationDate: calDate,
+      dueDate,
       issuedAtIso: issuedAt,
+      technicianName: techObj?.full_name || null,
       qaReviewerName: req.userProfile!.full_name || req.userProfile!.email,
+      authorizedSignatoryName: signatoryName,
+      authorizedSignatoryTitle: signatoryTitle,
+      environmental: {
+        tempC: wo.environmental_temp_c !== null ? Number(wo.environmental_temp_c) : null,
+        rhPct: wo.environmental_rh_pct !== null ? Number(wo.environmental_rh_pct) : null,
+        pressureHpa: wo.environmental_pressure_hpa !== null ? Number(wo.environmental_pressure_hpa) : null,
+        notes: wo.environmental_notes || null,
+      },
+      asFoundSummary: wo.as_found_status,
+      asLeftSummary: wo.as_left_status,
+      adjustmentPerformed: Boolean(wo.adjustment_performed),
+      adjustmentNotes: wo.adjustment_notes || null,
+      referenceStandards: (stdLinkRes.data || []).map((l) => {
+        const s = l.reference_standard as unknown as Record<string, unknown> | null;
+        return {
+          name: String(s?.name || 'Reference Standard'),
+          asset_tag: (s?.asset_tag as string | null) || null,
+          serial_number: (s?.serial_number as string | null) || null,
+          certificate_number: (l.certificate_number_snapshot || s?.certificate_number || null) as string | null,
+          traceability_source: (l.traceability_snapshot || s?.traceability_source || null) as string | null,
+          next_due_date: (l.due_date_snapshot || s?.next_due_date || null) as string | null,
+        };
+      }),
+      measurements: (measRes.data || []).map((m) => ({
+        ...m,
+        function_name: m.function_id ? fnNameMap.get(m.function_id) || 'General Measurements' : 'General Measurements',
+      })),
+      uncertaintyBudget: uncSummary.contributors,
+      combinedUncertainty: uncSummary.contributors.length > 0 ? uncSummary.combinedStandardUncertainty : null,
+      expandedUncertainty: uncSummary.contributors.length > 0 ? uncSummary.expandedUncertainty : null,
+      coverageFactorK: uncSummary.coverageFactorK,
+      effectiveDof: uncSummary.effectiveDegreesOfFreedom,
+      uncertaintyUnit: (uncRes.data?.[0]?.unit as string | undefined) || '',
       verificationUrl,
-      measurements: measurements || [],
+      layout: {
+        ...layoutConfig,
+        uncertaintyStatement: layoutConfig.uncertaintyStatement || settings?.uncertainty_statement_template,
+        disclaimer: layoutConfig.disclaimer || settings?.certificate_disclaimer,
+      },
     });
 
     const storagePath = `certificates/${wo.customer_id}/${crypto.randomUUID()}.pdf`;
     const { error: uploadErr } = await client.storage
       .from('calibration-documents')
-      .upload(storagePath, pdfBytes, {
-        contentType: 'application/pdf',
-        upsert: false,
-      });
+      .upload(storagePath, pdfBytes, { contentType: 'application/pdf', upsert: false });
 
     if (uploadErr) {
       res.status(500).json({ error: `Failed to store generated PDF: ${uploadErr.message}` });
@@ -1237,6 +1357,22 @@ operationsRouter.post(
         instrument_id: wo.instrument_id,
         customer_id: wo.customer_id,
         document_reference: parsed.data.document_reference,
+        calibration_date: calDate,
+        due_date: dueDate,
+        authorized_signatory_name: signatoryName,
+        authorized_signatory_title: signatoryTitle,
+        layout_config: layoutConfig,
+        environmental_summary: {
+          temp_c: wo.environmental_temp_c,
+          rh_pct: wo.environmental_rh_pct,
+          pressure_hpa: wo.environmental_pressure_hpa,
+        },
+        uncertainty_summary: {
+          combined_uc: uncSummary.combinedStandardUncertainty,
+          coverage_k: uncSummary.coverageFactorK,
+          expanded_u: uncSummary.expandedUncertainty,
+          v_eff: uncSummary.effectiveDegreesOfFreedom,
+        },
         storage_bucket: 'calibration-documents',
         storage_path: storagePath,
         verification_token_hash: tokenHash,
@@ -1251,8 +1387,16 @@ operationsRouter.post(
       .single();
 
     if (certErr) {
-      res.status(500).json({ error: 'PDF stored, but certificate record creation failed.' });
+      res.status(500).json({ error: certErr.message || 'PDF stored, but certificate record creation failed.' });
       return;
+    }
+
+    // Update instrument calibration dates on certificate issuance
+    if (calDate) {
+      await client
+        .from('instruments')
+        .update({ last_calibration_date: calDate, ...(dueDate ? { next_due_date: dueDate } : {}), status: 'active' })
+        .eq('id', wo.instrument_id);
     }
 
     await recordAuditLog(client, {
@@ -1260,13 +1404,10 @@ operationsRouter.post(
       action: 'certificate.issued',
       entityType: 'certificates',
       entityId: cert.id,
-      metadata: { document_reference: cert.document_reference, work_order_id: wo.id },
+      metadata: { document_reference: cert.document_reference, work_order_id: wo.id, due_date: dueDate },
     });
 
-    res.status(201).json({
-      certificate: cert,
-      verificationUrl,
-    });
+    res.status(201).json({ certificate: cert, verificationUrl });
   }
 );
 
@@ -1359,6 +1500,11 @@ operationsRouter.post(
       .object({
         document_reference: z.string().trim().min(2).max(80),
         reason: z.string().trim().min(3).max(300).optional().nullable(),
+        calibration_date: z.string().date().optional().nullable().or(z.literal('')),
+        due_date: z.string().date().optional().nullable().or(z.literal('')),
+        authorized_signatory_name: z.string().trim().max(120).optional().nullable(),
+        authorized_signatory_title: z.string().trim().max(120).optional().nullable(),
+        layout_config: z.record(z.string(), z.unknown()).optional(),
       })
       .safeParse(req.body);
 
@@ -1370,7 +1516,7 @@ operationsRouter.post(
     const client = req.supabaseClient!;
     const { data: prevCert, error: prevErr } = await client
       .from('certificates')
-      .select('id, work_order_id, instrument_id, customer_id, status, revision_number')
+      .select('id, work_order_id, instrument_id, customer_id, status, revision_number, calibration_date, due_date, layout_config')
       .eq('id', idCheck.data)
       .single();
 
@@ -1379,28 +1525,43 @@ operationsRouter.post(
       return;
     }
 
-    const { data: wo, error: woErr } = await client
-      .from('work_orders')
-      .select(
+    const [woRes, settingsRes, fnRes, measRes, stdLinkRes, uncRes] = await Promise.all([
+      client
+        .from('work_orders')
+        .select(
+          `
+          *,
+          customer:customers(name, address, city, contact_person),
+          instrument:instruments(*),
+          assigned_technician:profiles!work_orders_assigned_technician_id_fkey(full_name)
         `
-        id, reference_code, status, customer_id, instrument_id,
-        customer:customers(name),
-        instrument:instruments(name, asset_tag, serial_number, manufacturer, model)
-      `
-      )
-      .eq('id', prevCert.work_order_id)
-      .single();
+        )
+        .eq('id', prevCert.work_order_id)
+        .single(),
+      client.from('lab_settings').select('*').eq('id', 1).maybeSingle(),
+      client.from('calibration_functions').select('id, name').eq('work_order_id', prevCert.work_order_id),
+      client
+        .from('calibration_measurements')
+        .select('*')
+        .eq('work_order_id', prevCert.work_order_id)
+        .order('point_index', { ascending: true })
+        .order('recorded_at', { ascending: true }),
+      client
+        .from('work_order_reference_standards')
+        .select('certificate_number_snapshot, due_date_snapshot, traceability_snapshot, reference_standard:reference_standards(name, asset_tag, serial_number, certificate_number, traceability_source, next_due_date)')
+        .eq('work_order_id', prevCert.work_order_id),
+      client
+        .from('calibration_uncertainty_budgets')
+        .select('*')
+        .eq('work_order_id', prevCert.work_order_id)
+        .order('created_at', { ascending: true }),
+    ]);
 
-    if (woErr || !wo) {
+    const wo = woRes.data;
+    if (woRes.error || !wo) {
       res.status(404).json({ error: 'Linked work order not found.' });
       return;
     }
-
-    const { data: measurements } = await client
-      .from('calibration_measurements')
-      .select('parameter_name, unit, nominal_value, reference_value, indicated_value, notes')
-      .eq('work_order_id', wo.id)
-      .order('recorded_at', { ascending: true });
 
     const rawToken = crypto.randomBytes(32).toString('hex');
     const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
@@ -1408,29 +1569,106 @@ operationsRouter.post(
     const appBase = (process.env.APP_URL || '').replace(/\/$/, '') || `${req.protocol}://${req.get('host')}`;
     const verificationUrl = `${appBase}/verify/${rawToken}`;
     const issuedAt = new Date().toISOString();
+    const nextRevision = Number(prevCert.revision_number ?? 1) + 1;
 
-    const customerObj = wo.customer as unknown as { name?: string } | null;
-    const instrumentObj = wo.instrument as unknown as {
-      name?: string;
-      asset_tag?: string | null;
-      serial_number?: string | null;
-      manufacturer?: string | null;
-      model?: string | null;
-    } | null;
+    const settings = settingsRes.data;
+    const customerObj = wo.customer as unknown as { name?: string; address?: string | null; city?: string | null; contact_person?: string | null } | null;
+    const instObj = wo.instrument as unknown as Record<string, unknown> | null;
+    const techObj = wo.assigned_technician as unknown as { full_name?: string } | null;
+    const calDate = parsed.data.calibration_date || prevCert.calibration_date || wo.calibration_date || issuedAt.slice(0, 10);
+    const dueDate =
+      parsed.data.due_date ||
+      prevCert.due_date ||
+      calculateNextDueDate(calDate, (instObj?.calibration_interval_months as number | null) ?? null) ||
+      null;
+
+    const fnNameMap = new Map<string, string>();
+    for (const f of fnRes.data || []) fnNameMap.set(f.id as string, f.name as string);
+
+    const k = Number(wo.coverage_factor_k ?? settings?.default_coverage_factor ?? 2);
+    const uncSummary = calculateUncertaintyBudget(
+      (uncRes.data || []).map((u) => ({
+        source_name: u.source_name,
+        uncertainty_type: u.uncertainty_type,
+        distribution: u.distribution,
+        half_width_value: Number(u.half_width_value),
+        divisor: Number(u.divisor),
+        sensitivity_coeff: Number(u.sensitivity_coeff),
+        degrees_of_freedom: u.degrees_of_freedom !== null ? Number(u.degrees_of_freedom) : null,
+      })),
+      k
+    );
+
+    const signatoryName = parsed.data.authorized_signatory_name || settings?.default_signatory_name || req.userProfile!.full_name || req.userProfile!.email;
+    const signatoryTitle = parsed.data.authorized_signatory_title || settings?.default_signatory_title || 'Quality Assurance Reviewer';
+    const layoutConfig = (parsed.data.layout_config || prevCert.layout_config || {}) as CertificatePdfLayout;
 
     const pdfBytes = await generateCertificatePdf({
       documentReference: parsed.data.document_reference,
+      revisionNumber: nextRevision,
+      revisionReason: parsed.data.reason || null,
       workOrderReference: wo.reference_code || wo.id.slice(0, 8),
+      companyName: settings?.company_name,
+      labDivision: settings?.lab_division,
+      labAddress: settings?.address,
+      labContact: [settings?.phone, settings?.email].filter(Boolean).join(' | '),
       customerName: customerObj?.name || 'Customer',
-      instrumentName: instrumentObj?.name || 'Instrument',
-      assetTag: instrumentObj?.asset_tag || '',
-      serialNumber: instrumentObj?.serial_number || '',
-      manufacturer: instrumentObj?.manufacturer || '',
-      model: instrumentObj?.model || '',
+      customerAddress: [customerObj?.address, customerObj?.city].filter(Boolean).join(', ') || null,
+      customerContact: customerObj?.contact_person || null,
+      instrumentName: String(instObj?.name || 'Instrument'),
+      assetTag: String(instObj?.asset_tag || ''),
+      serialNumber: String(instObj?.serial_number || ''),
+      manufacturer: String(instObj?.manufacturer || ''),
+      model: String(instObj?.model || ''),
+      measurementRange: (instObj?.measurement_range as string | null) || null,
+      accuracyClass: (instObj?.accuracy_class as string | null) || null,
+      resolution: (instObj?.resolution as string | null) || null,
+      location: (instObj?.location as string | null) || null,
+      procedureReference: wo.procedure_reference || (instObj?.procedure_reference as string | null) || null,
+      calibrationDate: calDate,
+      dueDate,
       issuedAtIso: issuedAt,
+      technicianName: techObj?.full_name || null,
       qaReviewerName: req.userProfile!.full_name || req.userProfile!.email,
+      authorizedSignatoryName: signatoryName,
+      authorizedSignatoryTitle: signatoryTitle,
+      environmental: {
+        tempC: wo.environmental_temp_c !== null ? Number(wo.environmental_temp_c) : null,
+        rhPct: wo.environmental_rh_pct !== null ? Number(wo.environmental_rh_pct) : null,
+        pressureHpa: wo.environmental_pressure_hpa !== null ? Number(wo.environmental_pressure_hpa) : null,
+        notes: wo.environmental_notes || null,
+      },
+      asFoundSummary: wo.as_found_status,
+      asLeftSummary: wo.as_left_status,
+      adjustmentPerformed: Boolean(wo.adjustment_performed),
+      adjustmentNotes: wo.adjustment_notes || null,
+      referenceStandards: (stdLinkRes.data || []).map((l) => {
+        const s = l.reference_standard as unknown as Record<string, unknown> | null;
+        return {
+          name: String(s?.name || 'Reference Standard'),
+          asset_tag: (s?.asset_tag as string | null) || null,
+          serial_number: (s?.serial_number as string | null) || null,
+          certificate_number: (l.certificate_number_snapshot || s?.certificate_number || null) as string | null,
+          traceability_source: (l.traceability_snapshot || s?.traceability_source || null) as string | null,
+          next_due_date: (l.due_date_snapshot || s?.next_due_date || null) as string | null,
+        };
+      }),
+      measurements: (measRes.data || []).map((m) => ({
+        ...m,
+        function_name: m.function_id ? fnNameMap.get(m.function_id) || 'General Measurements' : 'General Measurements',
+      })),
+      uncertaintyBudget: uncSummary.contributors,
+      combinedUncertainty: uncSummary.contributors.length > 0 ? uncSummary.combinedStandardUncertainty : null,
+      expandedUncertainty: uncSummary.contributors.length > 0 ? uncSummary.expandedUncertainty : null,
+      coverageFactorK: uncSummary.coverageFactorK,
+      effectiveDof: uncSummary.effectiveDegreesOfFreedom,
+      uncertaintyUnit: (uncRes.data?.[0]?.unit as string | undefined) || '',
       verificationUrl,
-      measurements: measurements || [],
+      layout: {
+        ...layoutConfig,
+        uncertaintyStatement: layoutConfig.uncertaintyStatement || settings?.uncertainty_statement_template,
+        disclaimer: layoutConfig.disclaimer || settings?.certificate_disclaimer,
+      },
     });
 
     const storagePath = `certificates/${wo.customer_id}/${crypto.randomUUID()}.pdf`;
@@ -1443,7 +1681,6 @@ operationsRouter.post(
       return;
     }
 
-    const nextRevision = Number(prevCert.revision_number ?? 1) + 1;
     const { data: newCert, error: insertErr } = await client
       .from('certificates')
       .insert({
@@ -1453,6 +1690,12 @@ operationsRouter.post(
         document_reference: parsed.data.document_reference,
         previous_certificate_id: prevCert.id,
         revision_number: nextRevision,
+        revision_reason: parsed.data.reason || null,
+        calibration_date: calDate,
+        due_date: dueDate,
+        authorized_signatory_name: signatoryName,
+        authorized_signatory_title: signatoryTitle,
+        layout_config: layoutConfig,
         storage_bucket: 'calibration-documents',
         storage_path: storagePath,
         verification_token_hash: tokenHash,
@@ -1574,6 +1817,13 @@ const ootEventCreateSchema = z.object({
   work_order_id: z.string().uuid().optional().nullable().or(z.literal('')),
   description: z.string().trim().min(3).max(1000),
   impact_notes: z.string().trim().max(1000).optional().nullable(),
+  severity: z.enum(['minor', 'major', 'critical']).default('major'),
+  root_cause: z.string().trim().max(1000).optional().nullable(),
+  corrective_action: z.string().trim().max(1000).optional().nullable(),
+  preventive_action: z.string().trim().max(1000).optional().nullable(),
+  assigned_to: z.string().uuid().optional().nullable().or(z.literal('')),
+  due_date: z.string().date().optional().nullable().or(z.literal('')),
+  as_found_summary: z.string().trim().max(500).optional().nullable(),
 });
 
 operationsRouter.get(
@@ -1583,7 +1833,7 @@ operationsRouter.get(
   async (req: AuthenticatedRequest, res: Response) => {
     const { data, error } = await req.supabaseClient!
       .from('oot_events')
-      .select('*, instrument:instruments(name, asset_tag), work_order:work_orders(reference_code)')
+      .select('*, instrument:instruments(name, asset_tag), work_order:work_orders(reference_code), assignee:profiles!oot_events_assigned_to_fkey(full_name)')
       .order('created_at', { ascending: false });
 
     if (error) {
@@ -1608,13 +1858,13 @@ operationsRouter.post(
     const { data, error } = await req.supabaseClient!
       .from('oot_events')
       .insert({
-        instrument_id: parsed.data.instrument_id,
+        ...parsed.data,
         work_order_id: parsed.data.work_order_id || null,
-        description: parsed.data.description,
-        impact_notes: parsed.data.impact_notes || null,
+        assigned_to: parsed.data.assigned_to || null,
+        due_date: parsed.data.due_date || null,
         reported_by: req.userProfile!.id,
       })
-      .select('*, instrument:instruments(name, asset_tag), work_order:work_orders(reference_code)')
+      .select('*, instrument:instruments(name, asset_tag), work_order:work_orders(reference_code), assignee:profiles!oot_events_assigned_to_fkey(full_name)')
       .single();
 
     if (error) {
@@ -1627,7 +1877,7 @@ operationsRouter.post(
       action: 'oot_event.created',
       entityType: 'oot_events',
       entityId: data.id,
-      metadata: { instrument_id: data.instrument_id, work_order_id: data.work_order_id },
+      metadata: { instrument_id: data.instrument_id, work_order_id: data.work_order_id, severity: data.severity },
     });
 
     res.status(201).json({ ootEvent: data });
@@ -1643,8 +1893,15 @@ operationsRouter.patch(
     const parsed = z
       .object({
         status: z.enum(['open', 'under_review', 'closed']).optional(),
+        severity: z.enum(['minor', 'major', 'critical']).optional(),
         description: z.string().trim().min(3).max(1000).optional(),
         impact_notes: z.string().trim().max(1000).optional().nullable(),
+        root_cause: z.string().trim().max(1000).optional().nullable(),
+        corrective_action: z.string().trim().max(1000).optional().nullable(),
+        preventive_action: z.string().trim().max(1000).optional().nullable(),
+        assigned_to: z.string().uuid().optional().nullable().or(z.literal('')),
+        due_date: z.string().date().optional().nullable().or(z.literal('')),
+        as_found_summary: z.string().trim().max(500).optional().nullable(),
       })
       .safeParse(req.body);
 
@@ -1654,6 +1911,8 @@ operationsRouter.patch(
     }
 
     const updateData: Record<string, unknown> = { ...parsed.data };
+    if (updateData.assigned_to === '') updateData.assigned_to = null;
+    if (updateData.due_date === '') updateData.due_date = null;
     if (parsed.data.status === 'closed') {
       updateData.resolved_by = req.userProfile!.id;
       updateData.resolved_at = new Date().toISOString();

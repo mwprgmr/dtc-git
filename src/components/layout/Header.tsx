@@ -1,10 +1,8 @@
 import { useState, useRef, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Bell, ChevronDown, LogOut, Menu, Search, User as UserIcon } from 'lucide-react';
-import { NAVIGATION_ITEMS, ALL_ROLES } from '../../config/navigation';
+import { NAVIGATION_ITEMS } from '../../config/navigation';
 import { useAuth } from '../../context/AuthContext';
-import { DEMO_ROLE_ACCOUNTS } from '../../data/demoData';
-import type { UserRole } from '../../types/database';
 
 interface HeaderProps {
   onOpenMobileMenu: () => void;
@@ -14,15 +12,7 @@ interface HeaderProps {
 export function Header({ onOpenMobileMenu, onOpenQuickJump }: HeaderProps) {
   const location = useLocation();
   const navigate = useNavigate();
-  const {
-    profile,
-    effectiveRole,
-    isLayoutPreview,
-    previewRole,
-    setPreviewRole,
-    signOut,
-    exitLayoutPreview,
-  } = useAuth();
+  const { profile, effectiveRole, signOut } = useAuth();
 
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -42,18 +32,12 @@ export function Header({ onOpenMobileMenu, onOpenQuickJump }: HeaderProps) {
       item.path === '/' ? location.pathname === '/' : location.pathname.startsWith(item.path)
     ) ?? NAVIGATION_ITEMS[0];
 
-  const demoAccount = isLayoutPreview ? DEMO_ROLE_ACCOUNTS[previewRole] : null;
-  const displayName =
-    profile?.full_name?.trim() || profile?.email || demoAccount?.fullName || 'Layout Preview';
-  const displayEmail = profile?.email || demoAccount?.email || 'No active Supabase session';
+  const displayName = profile?.full_name?.trim() || profile?.email || 'Authenticated User';
+  const displayEmail = profile?.email || '';
 
   const handleSignOut = async () => {
     setMenuOpen(false);
-    if (isLayoutPreview) {
-      exitLayoutPreview();
-    } else {
-      await signOut();
-    }
+    await signOut();
     navigate('/login');
   };
 
@@ -110,26 +94,6 @@ export function Header({ onOpenMobileMenu, onOpenQuickJump }: HeaderProps) {
           <Search className="w-4 h-4" />
         </button>
 
-        {isLayoutPreview && (
-          <div className="hidden sm:flex items-center gap-2 pr-3 border-r border-slate-200">
-            <label htmlFor="preview-role-select" className="text-xs text-[#756E62] whitespace-nowrap">
-              Preview role
-            </label>
-            <select
-              id="preview-role-select"
-              value={previewRole}
-              onChange={(e) => setPreviewRole(e.target.value as UserRole)}
-              className="text-xs font-semibold text-[#0B2B48] bg-[#F4F6F8] border border-slate-200 rounded-md px-2 py-1 focus:outline-none focus:ring-2 focus:ring-[#D92014]"
-            >
-              {ALL_ROLES.map((role) => (
-                <option key={role} value={role}>
-                  {role}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-
         <button
           type="button"
           onClick={() => navigate('/')}
@@ -182,25 +146,6 @@ export function Header({ onOpenMobileMenu, onOpenQuickJump }: HeaderProps) {
                   Role: {effectiveRole ?? 'Unassigned'}
                 </div>
               </div>
-              {isLayoutPreview && (
-                <div className="px-3.5 py-2 border-b border-slate-100 sm:hidden">
-                  <label htmlFor="mobile-preview-role" className="block text-[11px] text-slate-500 mb-1">
-                    Preview role
-                  </label>
-                  <select
-                    id="mobile-preview-role"
-                    value={previewRole}
-                    onChange={(e) => setPreviewRole(e.target.value as UserRole)}
-                    className="w-full text-xs font-semibold text-[#0B2B48] bg-slate-50 border border-slate-200 rounded-md px-2 py-1"
-                  >
-                    {ALL_ROLES.map((role) => (
-                      <option key={role} value={role}>
-                        {role}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
               <button
                 type="button"
                 role="menuitem"
@@ -208,7 +153,7 @@ export function Header({ onOpenMobileMenu, onOpenQuickJump }: HeaderProps) {
                 className="w-full flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-[#0B2B48] hover:bg-[#FEF2F1] hover:text-[#D92014] transition-colors"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                {isLayoutPreview ? 'Exit Preview & Sign In' : 'Sign Out'}
+                Sign Out
               </button>
             </div>
           )}

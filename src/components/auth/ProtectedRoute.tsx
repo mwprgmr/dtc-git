@@ -7,7 +7,7 @@ import type { UserRole } from '../../types/database';
 import { LoadingSpinner } from '../ui/StateViews';
 
 export function ProtectedRoute({ children }: { children: ReactNode }) {
-  const { session, profile, isLoading, isConfigured, isLayoutPreview } = useAuth();
+  const { session, profile, isLoading, isConfigured } = useAuth();
   const location = useLocation();
 
   if (isLoading) {
@@ -18,16 +18,7 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
     );
   }
 
-  // Real Supabase auth is strictly enforced whenever configured.
-  if (isConfigured) {
-    if (!session || !profile) {
-      return <Navigate to="/login" state={{ from: location.pathname }} replace />;
-    }
-    return <>{children}</>;
-  }
-
-  // Before Supabase keys are provided, require user to enter preview or stay on setup/login.
-  if (!isLayoutPreview) {
+  if (!isConfigured || !session || !profile) {
     return <Navigate to="/login" state={{ from: location.pathname }} replace />;
   }
 

@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { getServerSupabaseConfig } from './server/supabase.ts';
 import { requireAuth, type AuthenticatedRequest } from './server/middleware/auth.ts';
 import { operationsRouter } from './server/routes/operations.ts';
+import { labWorkflowRouter } from './server/routes/labWorkflow.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -18,7 +19,7 @@ const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '8mb' }));
 
   // Strict origin allowlist CORS (never wildcard on authenticated routes)
   const allowedOrigins = (process.env.ALLOWED_ORIGINS || '')
@@ -284,6 +285,7 @@ async function startServer() {
 
   // Mount operational CRUD, measurements, QA, PDF certificate, QR verification, and audit routes
   app.use('/api', operationsRouter);
+  app.use('/api', labWorkflowRouter);
 
   // Catch-all for unknown /api routes
   app.all('/api/*', (_req: Request, res: Response) => {

@@ -9,11 +9,18 @@ interface VerificationResponse {
   valid: boolean;
   reason?: string;
   document_reference?: string;
+  revision_number?: number;
   status?: string;
   issued_at?: string;
+  calibration_date?: string;
+  due_date?: string;
   revoked_at?: string;
+  revocation_reason?: string;
   instrument_name?: string;
   instrument_asset_tag?: string;
+  instrument_manufacturer?: string;
+  instrument_model?: string;
+  instrument_serial_number?: string;
   customer_organization?: string;
   message?: string;
 }
@@ -64,19 +71,19 @@ export function VerifyCertificatePage() {
                 <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
                 <div>
                   <h1 className="font-display text-lg font-extrabold text-emerald-900">
-                    Valid Issued Record
+                    Valid Issued Certificate
                   </h1>
                   <p className="text-xs text-emerald-800 mt-0.5">
-                    This verification token matches an active issued record in the DTC registry.
+                    Matches an active issued record in the DTC Calibration Registry.
                   </p>
                 </div>
               </div>
 
               <dl className="divide-y divide-slate-100 text-xs">
                 <div className="py-2.5 flex justify-between gap-4">
-                  <dt className="text-[#756E62] font-semibold">Document Reference</dt>
+                  <dt className="text-[#756E62] font-semibold">Certificate Number</dt>
                   <dd className="font-mono font-semibold text-[#0B2B48]">
-                    {result.document_reference || '—'}
+                    {result.document_reference || '—'} · Rev {result.revision_number ?? 1}
                   </dd>
                 </div>
                 <div className="py-2.5 flex justify-between gap-4">
@@ -86,6 +93,14 @@ export function VerifyCertificatePage() {
                     {result.instrument_asset_tag ? ` (${result.instrument_asset_tag})` : ''}
                   </dd>
                 </div>
+                {(result.instrument_manufacturer || result.instrument_model || result.instrument_serial_number) && (
+                  <div className="py-2.5 flex justify-between gap-4">
+                    <dt className="text-[#756E62] font-semibold">Make / Model / S/N</dt>
+                    <dd className="font-mono text-[#0B2B48] text-right">
+                      {[result.instrument_manufacturer, result.instrument_model, result.instrument_serial_number].filter(Boolean).join(' · ')}
+                    </dd>
+                  </div>
+                )}
                 <div className="py-2.5 flex justify-between gap-4">
                   <dt className="text-[#756E62] font-semibold">Customer Organization</dt>
                   <dd className="text-[#0B2B48] text-right">
@@ -93,17 +108,22 @@ export function VerifyCertificatePage() {
                   </dd>
                 </div>
                 <div className="py-2.5 flex justify-between gap-4">
-                  <dt className="text-[#756E62] font-semibold">Issued Date</dt>
+                  <dt className="text-[#756E62] font-semibold">Calibration Date</dt>
                   <dd className="font-mono text-[#0B2B48]">
-                    {result.issued_at ? new Date(result.issued_at).toISOString().slice(0, 10) : '—'}
+                    {result.calibration_date || (result.issued_at ? new Date(result.issued_at).toISOString().slice(0, 10) : '—')}
                   </dd>
                 </div>
+                {result.due_date && (
+                  <div className="py-2.5 flex justify-between gap-4">
+                    <dt className="text-[#756E62] font-semibold">Next Due Date</dt>
+                    <dd className="font-mono font-semibold text-[#0B2B48]">{result.due_date}</dd>
+                  </div>
+                )}
               </dl>
 
               <p className="text-[11px] text-[#756E62] leading-relaxed bg-[#F3F1ED] rounded-lg p-3 border border-[#DFD9CF]">
-                This check confirms issuance status only. Calibration tolerances, measurement
-                uncertainty, and compliance declarations are maintained under authorized laboratory
-                records.
+                This check confirms issuance status and revision metadata against the DTC registry.
+                Full measurement records and uncertainty statements remain on the controlled PDF certificate.
               </p>
             </div>
           ) : result?.reason === 'revoked' ? (
@@ -112,12 +132,14 @@ export function VerifyCertificatePage() {
                 <ShieldAlert className="w-5 h-5 text-[#D92014] shrink-0 mt-0.5" />
                 <div>
                   <h1 className="font-display text-lg font-extrabold text-[#B8180E]">
-                    Certificate Revoked
+                    Certificate Revoked / Superseded
                   </h1>
                   <p className="text-xs text-[#B8180E] mt-0.5">
-                    Document {result.document_reference || ''} has been revoked and is no longer
-                    active.
+                    Document {result.document_reference || ''} (Rev {result.revision_number ?? 1}) is no longer active.
                   </p>
+                  {result.revocation_reason && (
+                    <p className="text-xs text-[#756E62] mt-1">Reason: {result.revocation_reason}</p>
+                  )}
                 </div>
               </div>
             </div>

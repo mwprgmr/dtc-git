@@ -4,9 +4,12 @@ import { ProtectedRoute, RoleRoute } from './components/auth/ProtectedRoute';
 import { AppLayout } from './components/layout/AppLayout';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
-import { ModuleFoundationPage } from './pages/ModuleFoundationPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { VerifyCertificatePage } from './pages/VerifyCertificatePage';
+import { CalibrationWorkspacePage } from './pages/CalibrationWorkspacePage';
+import { ReferenceStandardsPage } from './pages/ReferenceStandardsPage';
+import { OotManagementPage } from './pages/OotManagementPage';
+import { ReportsHistoryPage } from './pages/ReportsHistoryPage';
 import {
   CertificatesLivePage,
   CustomersLivePage,
@@ -17,19 +20,6 @@ import {
 } from './pages/LiveOperationsPages';
 import { NAVIGATION_ITEMS } from './config/navigation';
 
-const LIVE_IDS = new Set([
-  'dashboard',
-  'customers',
-  'instruments',
-  'schedule',
-  'work-orders',
-  'certificates',
-  'quality-management',
-  'users',
-  'settings',
-]);
-
-const remainingModuleRoutes = NAVIGATION_ITEMS.filter((item) => !LIVE_IDS.has(item.id));
 const navById = (id: string) => NAVIGATION_ITEMS.find((item) => item.id === id)!;
 
 export default function App() {
@@ -83,10 +73,42 @@ export default function App() {
               }
             />
             <Route
+              path="testing"
+              element={
+                <RoleRoute allowedRoles={navById('testing').allowedRoles}>
+                  <CalibrationWorkspacePage />
+                </RoleRoute>
+              }
+            />
+            <Route
+              path="testing/:workOrderId"
+              element={
+                <RoleRoute allowedRoles={navById('testing').allowedRoles}>
+                  <CalibrationWorkspacePage />
+                </RoleRoute>
+              }
+            />
+            <Route
+              path="reference-standards"
+              element={
+                <RoleRoute allowedRoles={navById('reference-standards').allowedRoles}>
+                  <ReferenceStandardsPage />
+                </RoleRoute>
+              }
+            />
+            <Route
               path="certificates"
               element={
                 <RoleRoute allowedRoles={navById('certificates').allowedRoles}>
                   <CertificatesLivePage />
+                </RoleRoute>
+              }
+            />
+            <Route
+              path="oot-management"
+              element={
+                <RoleRoute allowedRoles={navById('oot-management').allowedRoles}>
+                  <OotManagementPage />
                 </RoleRoute>
               }
             />
@@ -99,6 +121,14 @@ export default function App() {
               }
             />
             <Route
+              path="reports"
+              element={
+                <RoleRoute allowedRoles={navById('reports').allowedRoles}>
+                  <ReportsHistoryPage />
+                </RoleRoute>
+              }
+            />
+            <Route
               path="users"
               element={
                 <RoleRoute allowedRoles={navById('users').allowedRoles}>
@@ -106,19 +136,6 @@ export default function App() {
                 </RoleRoute>
               }
             />
-
-            {remainingModuleRoutes.map((item) => (
-              <Route
-                key={item.id}
-                path={item.path.slice(1)}
-                element={
-                  <RoleRoute allowedRoles={item.allowedRoles}>
-                    <ModuleFoundationPage item={item} />
-                  </RoleRoute>
-                }
-              />
-            ))}
-
             <Route
               path="settings"
               element={

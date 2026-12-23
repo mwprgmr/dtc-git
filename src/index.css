@@ -160,3 +160,23 @@
     scroll-behavior: auto !important;
   }
 }
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .dtc-label-print,
+  .dtc-label-print * {
+    visibility: visible;
+  }
+  .dtc-label-print {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: flex-start;
+    justify-content: flex-start;
+    padding: 8px;
+    background: #ffffff;
+  }
+}
+
